@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setup, action, bot, hostAction, view, passive, expenses, payday, maxLoan, offerFor, tierOf, usedPrice, usedUpkeep, RESALES, SYMBOLS, disciplineNeed, JOBS, BETS, HAND_LIMIT, ROW_SIZE, START_HAND, DECK, isKeeper, leadsFor } from './game.js';
+import { setup, action, bot, hostAction, view, passive, expenses, payday, maxLoan, offerFor, tierOf, usedPrice, usedUpkeep, RESALES, SYMBOLS, disciplineNeed, JOBS, BETS, HAND_LIMIT, START_HAND, DECK, isKeeper, sizeOf } from './game.js';
 
 const two = [{ id: 'p1', name: 'Ann' }, { id: 'p2', name: 'Bob' }];
 
-const deal = (type, title, price, down, cf, extra = {}) => ({ kind: 'deal', type, title, price, down, cf, lead: type === 'business' ? 'biz' : 'prop', leads: leadsFor({ down }), ...extra });
+const deal = (type, title, price, down, cf, extra = {}) => ({ kind: 'deal', type, title, price, down, cf, ...extra });
 const HOUSE = deal('house', '2-bed house', 45000, 3000, 200);
 const DUPLEX = deal('plex', 'Duplex', 80000, 8000, 400, { units: 2 });
 const CARWASH = deal('business', 'Car wash', 150000, 30000, 1500, { biz: 'carwash' });
 const LAND = deal('land', '10 acres', 5000, 5000, 0, { acres: 10 });
 const CART = deal('business', 'Coffee cart', 5000, 5000, 200, { biz: 'cart' });
 
-// A game where everyone is a barista with $5,000, empty hands and a known row: no luck involved.
+// A game where everyone is a barista with $5,000, empty hands and known deal decks: no luck involved.
 function fresh(options, players = two) {
   const s = setup(players, options);
   const barista = JOBS[0];
@@ -25,7 +25,9 @@ function fresh(options, players = two) {
     p.cash = 5000;
     p.hand = [];
   }
-  s.row = [HOUSE, DUPLEX, CARWASH, LAND, CART].map((d) => ({ ...d, id: ++s.seq }));
+  // The top of a deck is its end: the next small deal is the house, then the duplex; the next large one the car wash.
+  s.decks.small = [CART, LAND, DUPLEX, HOUSE].map((d) => ({ ...d }));
+  s.decks.large = [CARWASH].map((d) => ({ ...d }));
   s.turn = 0;
   s.log = [];
   return s;
@@ -33,9 +35,7 @@ function fresh(options, players = two) {
 const ann = (s) => s.players[0];
 const bob = (s) => s.players[1];
 
-const PROP = { kind: 'lead', lead: 'prop' };
-const BIZ = { kind: 'lead', lead: 'biz' };
-const TIP = { kind: 'lead', lead: 'any' };
+const OPP = { kind: 'opportunity' };
 const give = (s, p, ...cards) => cards.map((c) => {
   const x = { ...c, id: ++s.seq };
   p.hand.push(x);
@@ -55,7 +55,7 @@ function turn(s, p, cards, { splurges = [], random = () => 0 } = {}) {
     Math.random = rnd;
   }
 }
-const quiet = [PROP, PROP]; // a draw where nothing happens
+const quiet = [OPP, OPP]; // a draw where nothing happens
 const DINNER = { tiers: [{ title: 'Steak dinner for two', amount: 250 }, { title: 'Tasting menu with friends', amount: 600 }, { title: 'Private chef for a dinner party', amount: 2500 }] };
 const TYRES = { tiers: [{ title: 'New tyres', amount: 900 }, { title: 'Car repairs', amount: 1500 }, { title: 'Custom wheels', amount: 3000 }] };
 const JETSKI = { tiers: [0, 1, 2].map(() => ({ title: 'Jet ski', amount: 8000, down: 800 })) };
@@ -68,14 +68,13 @@ test('a barista starts with salary minus expenses as payday', () => {
   assert.equal(passive(ann(s)), 0);
 });
 
-test('setup: everyone starts with three cards to keep, and five deals are on the table', () => {
+test('setup: everyone starts with three cards to keep', () => {
   const s = setup([...two, { id: 'p3', name: 'Cy' }]);
   for (const p of s.players) {
     assert.equal(p.hand.length, START_HAND);
     assert.ok(p.hand.every(isKeeper));
     assert.ok(payday(p) > 0, p.job);
   }
-  assert.equal(s.row.length, ROW_SIZE);
   assert.ok(DECK.length > 90);
 });
 
@@ -90,56 +89,118 @@ test('hands are secret: the table sees only how many cards each player holds', (
   assert.equal(JSON.stringify(board).includes('"hand"'), false);
 });
 
-test('a turn: payday, draw two; keepers go to your hand, life happens at once; then you play and end', () => {
+test('a turn: payday, draw one card; keepers go to your hand, life happens at once; then you play and end', () => {
   const s = fresh();
   const a = ann(s);
   assert.throws(() => action(s, 'p1', { type: 'end' }), /payday and draw first/);
   assert.throws(() => action(s, 'p2', { type: 'draw' }), /Ann’s turn/);
-  turn(s, a, [PROP, { kind: 'baby' }]);
+  turn(s, a, [{ kind: 'baby' }, OPP]);
   assert.equal(a.cash, 5000 + 720);
-  assert.equal(a.hand.length, 1);
+  assert.equal(a.hand.length, 0); // one card drawn: the baby
   assert.equal(a.kids, 1);
   assert.equal(s.phase, 'play');
-  assert.deepEqual(view(s).drawn, [{ keep: true }, { kind: 'baby' }]); // the table doesn't see what you kept
+  assert.deepEqual(view(s).drawn, [{ kind: 'baby' }]);
   assert.throws(() => action(s, 'p1', { type: 'draw' }), /already drawn/);
   action(s, 'p1', { type: 'end' });
   assert.equal(view(s).current, 'p2');
   assert.equal(s.phase, 'draw');
+  turn(s, bob(s), [OPP]);
+  assert.equal(bob(s).hand.length, 1);
+  assert.deepEqual(view(s).drawn, [{ keep: true }]); // the table doesn't see what you kept
 });
 
-test('buying a deal takes its leads (hot tips count as either) and the down payment; the row refills', () => {
+test('one opportunity turns up a small deal for everyone to see; buy it for the down payment', () => {
   const s = fresh();
   const a = ann(s);
   turn(s, a, quiet);
   a.hand = [];
-  const house = s.row[0];
-  assert.throws(() => action(s, 'p1', { type: 'buy', deal: house.id }), /need 1 property lead/);
-  const [tip] = give(s, a, TIP, BIZ);
-  action(s, 'p1', { type: 'buy', deal: house.id });
-  assert.deepEqual(a.hand.map((c) => c.lead), ['biz']); // the hot tip was used
-  assert.ok(!a.hand.includes(tip));
+  assert.throws(() => action(s, 'p1', { type: 'opportunity', size: 'small' }), /takes 1 opportunity card/);
+  assert.throws(() => action(s, 'p1', { type: 'buy' }), /opportunity card to turn up a deal first/);
+  give(s, a, OPP, { kind: 'hustle' });
+  action(s, 'p1', { type: 'opportunity', size: 'small' });
+  assert.equal(s.phase, 'deal');
+  assert.deepEqual(a.hand.map((c) => c.kind), ['hustle']); // the opportunity is spent
+  assert.equal(view(s).offer.title, '2-bed house'); // the table sees the deal
+  assert.equal(s.dealCard.kind, 'offer');
+  assert.throws(() => action(s, 'p1', { type: 'end' }), /Buy the deal or pass/);
+  action(s, 'p1', { type: 'buy' });
+  assert.equal(s.phase, 'play');
+  assert.equal(s.offer, null);
   assert.equal(a.cash, 5720 - 3000);
   assert.equal(passive(a), 200);
   assert.equal(a.assets[0].mortgage, 42000);
-  assert.equal(s.row.length, ROW_SIZE);
-  assert.ok(!s.row.includes(house));
-  assert.equal(s.card.kind, 'bought');
+  assert.ok(s.dealCard.bought);
 });
 
-test('bigger deals take more leads: one up to $5,000 down, two up to $20,000, three beyond', () => {
-  assert.deepEqual([3000, 5000, 8000, 20000, 30000].map((down) => leadsFor({ down })), [1, 1, 2, 2, 3]);
+test('three opportunities together turn up a large deal', () => {
   const s = fresh();
   const a = ann(s);
   turn(s, a, quiet);
   a.hand = [];
   a.cash = 50000;
-  const wash = s.row.find((d) => d.title === 'Car wash');
-  give(s, a, BIZ, BIZ, PROP);
-  assert.throws(() => action(s, 'p1', { type: 'buy', deal: wash.id }), /3 business leads/);
-  give(s, a, TIP);
-  action(s, 'p1', { type: 'buy', deal: wash.id });
-  assert.deepEqual(a.hand.map((c) => c.lead), ['prop']);
+  give(s, a, OPP, OPP);
+  assert.throws(() => action(s, 'p1', { type: 'opportunity', size: 'large' }), /takes 3 opportunity cards/);
+  give(s, a, OPP, OPP);
+  action(s, 'p1', { type: 'opportunity', size: 'large' });
+  assert.equal(s.offer.title, 'Car wash');
+  assert.equal(a.hand.length, 1);
+  action(s, 'p1', { type: 'buy' });
   assert.equal(a.cash, 20000);
+});
+
+test('deals are small up to $10,000 down and large beyond', () => {
+  assert.deepEqual([2000, 10000, 12000, 80000].map((down) => sizeOf({ down })), ['small', 'small', 'large', 'large']);
+});
+
+test('passing on a deal spends the opportunity, and the turn’s one play', () => {
+  const s = fresh();
+  const a = ann(s);
+  turn(s, a, quiet);
+  a.hand = [];
+  give(s, a, OPP, OPP);
+  action(s, 'p1', { type: 'opportunity', size: 'small' });
+  action(s, 'p1', { type: 'pass' });
+  assert.equal(s.phase, 'play');
+  assert.equal(a.assets.length, 0);
+  assert.equal(a.hand.length, 1);
+  assert.ok(s.dealCard.passed);
+  assert.throws(() => action(s, 'p1', { type: 'opportunity', size: 'small' }), /made your play this turn/);
+});
+
+test('one play a turn: one kind of card; money moves are free', () => {
+  const s = fresh();
+  const a = ann(s);
+  turn(s, a, quiet);
+  a.hand = [];
+  a.cash = 20000;
+  const [hustle] = give(s, a, OPP, { kind: 'hustle' }, { kind: 'negotiate' }).slice(1);
+  action(s, 'p1', { type: 'opportunity', size: 'small' });
+  action(s, 'p1', { type: 'buy', negotiate: true }); // negotiate goes with the deal
+  assert.equal(a.assets.length, 1);
+  assert.throws(() => action(s, 'p1', { type: 'play', card: hustle.id }), /made your play this turn/);
+  action(s, 'p1', { type: 'invest', amount: 1000 });
+  action(s, 'p1', { type: 'payoff', id: 'card' });
+  action(s, 'p1', { type: 'borrow', amount: 1000 });
+  action(s, 'p1', { type: 'repay', amount: 1000 });
+  action(s, 'p1', { type: 'end' });
+  turn(s, bob(s), quiet);
+  action(s, 'p2', { type: 'end' });
+  turn(s, a, quiet);
+  action(s, 'p1', { type: 'play', card: hustle.id }); // a new turn, a new play
+});
+
+test('short of the down payment, borrow while the deal is on offer, then buy', () => {
+  const s = fresh();
+  const a = ann(s);
+  turn(s, a, quiet);
+  a.hand = [];
+  a.cash = 1000;
+  give(s, a, OPP);
+  action(s, 'p1', { type: 'opportunity', size: 'small' });
+  assert.throws(() => action(s, 'p1', { type: 'buy' }), /Borrow first/);
+  action(s, 'p1', { type: 'borrow', amount: 2000 });
+  action(s, 'p1', { type: 'buy' });
+  assert.equal(a.assets.length, 1);
 });
 
 test('negotiate takes 25% off a down payment (the mortgage covers the rest)', () => {
@@ -148,22 +209,25 @@ test('negotiate takes 25% off a down payment (the mortgage covers the rest)', ()
   turn(s, a, quiet);
   a.hand = [];
   a.cash = 10000;
-  give(s, a, PROP, PROP, { kind: 'negotiate' });
-  const duplex = s.row.find((d) => d.title === 'Duplex');
-  action(s, 'p1', { type: 'buy', deal: duplex.id, negotiate: true });
+  s.decks.small.push({ ...DUPLEX });
+  give(s, a, OPP, { kind: 'negotiate' });
+  action(s, 'p1', { type: 'opportunity', size: 'small' });
+  assert.equal(view(s, 'p1').me.negotiated, 6000);
+  action(s, 'p1', { type: 'buy', negotiate: true });
   assert.equal(a.cash, 10000 - 6000);
   assert.equal(a.assets[0].mortgage, 74000);
   assert.equal(a.hand.length, 0);
 });
 
-test('if nobody buys a deal on a turn, the oldest one leaves the table at the end of it', () => {
+test('the host skipping a player who is deciding on a deal passes on it', () => {
   const s = fresh();
-  turn(s, ann(s), quiet);
-  const [oldest, second] = s.row;
-  action(s, 'p1', { type: 'end' });
-  assert.ok(!s.row.includes(oldest));
-  assert.equal(s.row[0], second);
-  assert.equal(s.row.length, ROW_SIZE);
+  const a = ann(s);
+  turn(s, a, quiet);
+  give(s, a, OPP);
+  action(s, 'p1', { type: 'opportunity', size: 'small' });
+  hostAction(s, { type: 'skip' });
+  assert.equal(a.assets.length, 0);
+  assert.equal(view(s).current, 'p2');
 });
 
 test('buyer cards: sell one matching asset at their price, the mortgage paid off from the sale', () => {
@@ -188,16 +252,29 @@ test('house and condo buyers offer a percentage of what the owner paid, rounded 
   assert.equal(offerFor({ ...card, pct: -0.15 }, { type: 'house', price: 60000 }), 51000);
 });
 
-test('stocks: news moves the price; buying takes a broker tip, selling doesn’t', () => {
+test('stocks: news moves the price; a stock small deal sets it and you buy as many as you like; selling needs no card', () => {
   const s = fresh();
   const a = ann(s);
-  turn(s, a, [{ kind: 'news', sym: 'QLN' }, PROP]); // random 0: the first price in the list, $5
+  turn(s, a, [{ kind: 'news', sym: 'QLN' }, OPP]); // random 0: the first price in the list, $5
   assert.equal(s.prices.QLN, 5);
-  assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 100 }), /broker tip/);
-  give(s, a, { kind: 'tip' });
-  action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 1000 });
+  assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 100 }), /small deal/);
+  a.hand = [];
+  give(s, a, OPP);
+  s.prices.QLN = 20;
+  s.decks.small.push({ kind: 'deal', type: 'stock', sym: 'QLN', title: 'Quillon Tech shares' });
+  const rnd = Math.random;
+  Math.random = () => 0; // the card's price: $5
+  try {
+    action(s, 'p1', { type: 'opportunity', size: 'small' });
+  } finally {
+    Math.random = rnd;
+  }
+  assert.equal(s.prices.QLN, 5);
+  assert.equal(view(s).offer.price, 5);
+  assert.throws(() => action(s, 'p1', { type: 'buy', qty: 2000 }), /costs \$10,000/);
+  action(s, 'p1', { type: 'buy', qty: 1000 });
+  assert.equal(s.phase, 'play');
   assert.equal(a.cash, 5720 - 5000);
-  assert.equal(a.hand.filter((c) => c.kind === 'tip').length, 0);
   s.prices.QLN = 25;
   assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: -2000 }), /You have 1000 QLN/);
   action(s, 'p1', { type: 'trade', sym: 'QLN', qty: -400 });
@@ -205,15 +282,65 @@ test('stocks: news moves the price; buying takes a broker tip, selling doesn’t
   assert.equal(a.stocks.QLN.qty, 600);
   a.hand = [];
   action(s, 'p1', { type: 'end' });
-  turn(s, bob(s), [{ kind: 'split', sym: 'QLN', ratio: 2 }, PROP]);
+  turn(s, bob(s), [{ kind: 'split', sym: 'QLN', ratio: 2 }, OPP]);
   assert.equal(a.stocks.QLN.qty, 1200);
+});
+
+test('balance transfer: credit cards cost nothing for three paydays, for a 3% fee', () => {
+  const s = fresh();
+  const a = ann(s);
+  turn(s, a, quiet);
+  a.hand = [];
+  const [card] = give(s, a, { kind: 'transfer' });
+  const before = expenses(a);
+  action(s, 'p1', { type: 'play', card: card.id });
+  const cc = a.debts.find((d) => d.id === 'card');
+  assert.equal(cc.balance, 2200 + 70); // 3% fee
+  assert.equal(cc.free, 3);
+  assert.equal(expenses(a), before - 70);
+  assert.throws(() => action(s, 'p1', { type: 'play', card: give(s, a, { kind: 'transfer' })[0].id }), /made your play/);
+  s.played = false; // as if on a later turn
+  assert.throws(() => action(s, 'p1', { type: 'play', card: a.hand.at(-1).id }), /already interest-free/);
+  a.hand = [];
+  action(s, 'p1', { type: 'end' });
+  for (let i = 0; i < 3; i++) {
+    turn(s, bob(s), quiet); // Bob's turns pass
+    a.hand = [];
+    bob(s).hand = [];
+    action(s, 'p2', { type: 'end' });
+    turn(s, a, quiet);
+    a.hand = [];
+    action(s, 'p1', { type: 'end' });
+  }
+  assert.equal(cc.free, 0);
+  assert.equal(expenses(a), before); // paying again
+});
+
+test('balance transfer needs something on the credit cards', () => {
+  const s = fresh();
+  const a = ann(s);
+  turn(s, a, quiet);
+  a.debts = a.debts.filter((d) => d.id !== 'card');
+  const [card] = give(s, a, { kind: 'transfer' });
+  assert.throws(() => action(s, 'p1', { type: 'play', card: card.id }), /nothing on your credit cards/);
+});
+
+test('discipline counts savings as well as cash in hand', () => {
+  const s = fresh();
+  const a = ann(s);
+  a.cash = 100;
+  assert.equal(disciplineNeed(a), null);
+  a.fund = 3; // $3,000 saved: over two months of a barista's $1,180 expenses
+  assert.equal(disciplineNeed(a), 3);
+  a.fund = 4; // $4,000: over three months, so only a 1 gives in
+  assert.equal(disciplineNeed(a), 2);
 });
 
 test('hand limit: you can’t end your turn holding more than six cards', () => {
   const s = fresh();
   const a = ann(s);
-  give(s, a, PROP, PROP, PROP, PROP, PROP);
-  turn(s, a, [BIZ, BIZ]);
+  give(s, a, OPP, OPP, OPP, OPP, OPP, OPP);
+  turn(s, a, [OPP]);
   assert.equal(a.hand.length, HAND_LIMIT + 1);
   assert.throws(() => action(s, 'p1', { type: 'end' }), /Discard down to 6/);
   action(s, 'p1', { type: 'discard', card: a.hand[0].id });
@@ -241,7 +368,7 @@ test('the bank rate moves with the market, and mortgages move with it', () => {
   a.loan = 10000;
   a.assets.push({ id: 1, type: 'plex', title: '4-plex', price: 120000, down: 12000, mortgage: 108000, cf: 500, units: 4 });
   const before = payday(a);
-  turn(s, a, [{ kind: 'rate', title: 'Interest rates rise', by: 0.03 }, PROP]);
+  turn(s, a, [{ kind: 'rate', title: 'Interest rates rise', by: 0.03 }, OPP]);
   assert.equal(s.card.kind, 'rate');
   assert.equal(s.bankRate, 0.1);
   assert.equal(a.assets[0].cf, 500 - 270); // $108,000 × 3% / 12
@@ -272,7 +399,7 @@ test('splurges are sized to your income: passive income moves you up a tier', ()
   const s = fresh();
   const a = ann(s);
   assert.equal(tierOf(a), 0);
-  turn(s, a, [{ kind: 'splurge' }, PROP], { splurges: [DINNER] });
+  turn(s, a, [{ kind: 'splurge' }, OPP], { splurges: [DINNER] });
   assert.equal(s.card.title, 'Steak dinner for two');
   assert.equal(a.cash, 5000 + 720 - 250);
   action(s, 'p1', { type: 'end' });
@@ -281,7 +408,7 @@ test('splurges are sized to your income: passive income moves you up a tier', ()
   assert.equal(tierOf(a), 1);
   a.assets.push({ id: 1, type: 'business', title: 'Car wash', price: 150000, down: 30000, mortgage: 120000, cf: 1100 });
   assert.equal(tierOf(a), 2); // $7,000 salary + $1,100 passive
-  turn(s, a, [{ kind: 'splurge' }, PROP], { splurges: [DINNER] });
+  turn(s, a, [{ kind: 'splurge' }, OPP], { splurges: [DINNER] });
   assert.equal(s.card.title, 'Private chef for a dinner party');
   assert.equal(s.card.tierName, 'High life');
 });
@@ -294,14 +421,14 @@ test('discipline: cash saved buys a roll to resist a splurge', () => {
     assert.equal(disciplineNeed(a), need, `cash ${cash}`);
   }
   a.cash = 460; // + the $720 payday = a month: 4+
-  turn(s, a, [{ kind: 'splurge' }, PROP], { splurges: [TYRES], random: () => 0.5 }); // rolls a 4
+  turn(s, a, [{ kind: 'splurge' }, OPP], { splurges: [TYRES], random: () => 0.5 }); // rolls a 4
   assert.equal(s.card.resisted, true);
   assert.deepEqual([s.card.discipline.need, s.card.discipline.roll], [4, 4]);
   assert.equal(a.cash, 1180);
   action(s, 'p1', { type: 'end' });
 
   a.cash = 460;
-  turn(s, a, [{ kind: 'splurge' }, PROP], { splurges: [TYRES], random: () => 0.4 }); // rolls a 3: gives in and pays
+  turn(s, a, [{ kind: 'splurge' }, OPP], { splurges: [TYRES], random: () => 0.4 }); // rolls a 3: gives in and pays
   assert.equal(s.card.resisted, undefined);
   assert.equal(a.cash, 1180 - 900);
 });
@@ -310,32 +437,31 @@ test('a splurge you can’t cover in cash goes on the credit cards; finance is a
   const s = fresh();
   const a = ann(s);
   a.cash = -620; // $100 after payday
-  turn(s, a, [{ kind: 'splurge' }, PROP], { splurges: [JETSKI] });
+  turn(s, a, [{ kind: 'splurge' }, OPP], { splurges: [JETSKI] });
   assert.equal(s.phase, 'splurge');
   assert.throws(() => action(s, 'p1', { type: 'end' }), /Deal with what you drew first/);
   action(s, 'p1', { type: 'splurge', finance: false });
   const card = a.debts.find((d) => d.id === 'card');
   assert.equal(a.cash, 0);
   assert.equal(card.balance, 2200 + 7900);
-  assert.equal(card.payment, 70 + 160); // plus 2% interest on the $7,900 added
+  assert.equal(card.payment, 70 + 240); // plus 3% interest on the $7,900 added
   assert.equal(s.phase, 'play');
-  assert.equal(a.hand.length, 1); // the rest of the draw resolved after the decision
 
   const t = fresh();
   const b = ann(t);
   b.cash = -490; // $300 after payday ($790 without the card payment)
   b.debts = b.debts.filter((d) => d.id !== 'card'); // paid off earlier
-  turn(t, b, [{ kind: 'splurge' }, PROP], { splurges: [JETSKI] });
+  turn(t, b, [{ kind: 'splurge' }, OPP], { splurges: [JETSKI] });
   action(t, 'p1', { type: 'splurge', finance: true });
   assert.equal(b.cash, 0);
-  assert.deepEqual(b.debts.map((d) => [d.name, d.balance, d.payment, d.left]).slice(-2), [['Credit cards', 500, 10, undefined], ['Jet ski loan', 7200, 320, 24]]);
+  assert.deepEqual(b.debts.map((d) => [d.name, d.balance, d.payment, d.left]).slice(-2), [['Credit cards', 500, 20, undefined], ['Jet ski loan', 7200, 320, 24]]);
 });
 
 test('finance loans are paid down each payday, then gone', () => {
   const s = fresh();
   const a = ann(s);
   a.cash = 20000;
-  turn(s, a, [{ kind: 'splurge' }, PROP], { splurges: [JETSKI] });
+  turn(s, a, [{ kind: 'splurge' }, OPP], { splurges: [JETSKI] });
   action(s, 'p1', { type: 'splurge', finance: true });
   const balances = [];
   for (let i = 0; i < 24; i++) {
@@ -366,7 +492,7 @@ test('finance is declined when debt payments would pass half your income', () =>
   const a = ann(s);
   a.cash = 400; // $720 payday less the new loan's $400 = $720 in hand
   a.debts.push({ id: 'x', name: 'Other loan', balance: 20000, payment: 400 }); // 470 + 400 = 870 of 1,900
-  turn(s, a, [{ kind: 'splurge' }, PROP], { splurges: [JETSKI] });
+  turn(s, a, [{ kind: 'splurge' }, OPP], { splurges: [JETSKI] });
   assert.throws(() => action(s, 'p1', { type: 'splurge', finance: true }), /Finance declined.*63%.*50%/);
   action(s, 'p1', { type: 'splurge', finance: false }); // so it goes on the cards
   assert.equal(a.debts.find((d) => d.id === 'card').balance, 2200 + 8000 - 720);
@@ -382,7 +508,7 @@ function freshThree() {
 const info = (key) => SYMBOLS.find((y) => y.key === key);
 function landOnStatus(s, who) {
   if (s.phase === 'play') action(s, s.players[s.turn].id, { type: 'end' });
-  turn(s, who, [{ kind: 'splurge' }, PROP], { splurges: [STATUS] });
+  turn(s, who, [{ kind: 'splurge' }, OPP], { splurges: [STATUS] });
 }
 function forcedBuy(s, p, finance = false) {
   landOnStatus(s, p);
@@ -503,7 +629,7 @@ test('bankrupt: lose everything (but your hand) and start again in a new job; yo
   a.salary = 0; // payday is deeply negative and the bank won't lend
   a.assets.push({ id: 1, type: 'land', title: 'Land', price: 1000, down: 1000, mortgage: 0, cf: 0, acres: 10 });
   a.stocks = { QLN: { qty: 10, paid: 10 } };
-  give(s, a, PROP);
+  give(s, a, OPP);
   turn(s, a, quiet); // random 0: the first job in the list
   assert.equal(a.out, false);
   assert.equal(a.restarts, 1);
@@ -520,7 +646,7 @@ test('bankrupt: lose everything (but your hand) and start again in a new job; yo
 
 test('laid off: pay a month of costs (no tax) and miss your next turn and its payday; what you can’t cover goes on the cards', () => {
   const s = fresh();
-  turn(s, ann(s), [{ kind: 'laidoff' }, PROP]);
+  turn(s, ann(s), [{ kind: 'laidoff' }, OPP]);
   assert.equal(ann(s).cash, 5000 + 720 - (1180 - 290));
   action(s, 'p1', { type: 'end' });
   turn(s, bob(s), quiet);
@@ -534,13 +660,13 @@ test('laid off: pay a month of costs (no tax) and miss your next turn and its pa
   const t = fresh();
   ann(t).cash = 300;
   ann(t).salary = 1180; // a payday of $0
-  turn(t, ann(t), [{ kind: 'laidoff' }, PROP]);
+  turn(t, ann(t), [{ kind: 'laidoff' }, OPP]);
   assert.equal(ann(t).cash, 0);
   assert.equal(ann(t).debts.find((d) => d.id === 'card').balance, 2200 + 890 - 300);
   assert.equal(ann(t).loan, 0);
 });
 
-test('charity: give 10% of your income; for three turns draw three and put one back', () => {
+test('charity: give 10% of your income; for three turns draw two cards and keep both', () => {
   const s = fresh();
   const a = ann(s);
   turn(s, a, quiet);
@@ -552,17 +678,10 @@ test('charity: give 10% of your income; for three turns draw three and put one b
   action(s, 'p1', { type: 'end' });
   turn(s, bob(s), quiet);
   action(s, 'p2', { type: 'end' });
-  turn(s, a, [{ kind: 'splurge' }, PROP, { kind: 'laidoff' }], { splurges: [DINNER] });
-  assert.equal(s.phase, 'pick');
-  assert.equal(view(s, 'p1').me.pick.length, 3);
-  assert.throws(() => action(s, 'p1', { type: 'end' }), /Deal with what you drew first/);
-  const layoff = s.queue.find((c) => c.kind === 'laidoff');
-  action(s, 'p1', { type: 'putBack', card: layoff.id });
-  assert.equal(a.skip, 0);
-  assert.equal(a.hand.length, 1);
-  assert.equal(s.card.title, 'Steak dinner for two');
+  turn(s, a, [OPP, { kind: 'hustle' }, { kind: 'baby' }]);
+  assert.deepEqual(a.hand.map((c) => c.kind), ['opportunity', 'hustle']); // both kept
+  assert.equal(a.kids, 0); // the third card stays in the deck
   assert.equal(a.charity, 2);
-  assert.equal(s.decks.deck[0].kind, 'laidoff'); // at the bottom
 });
 
 test('side hustle: half a month’s salary now', () => {
@@ -635,7 +754,7 @@ test('savings fund: $1,000s in and out at any time, a safe passive income, cashe
   a.cash = 300;
   a.salary = 1180; // a payday of $0 (plus the fund's $60)
   const card = a.debts.find((d) => d.id === 'card').balance;
-  turn(s, a, [{ kind: 'laidoff' }, PROP]);
+  turn(s, a, [{ kind: 'laidoff' }, OPP]);
   assert.equal(a.fund, 2);
   assert.equal(a.debts.find((d) => d.id === 'card').balance, card);
   assert.ok(s.log.some((l) => l.includes('cashes in $1,000 of savings')));
@@ -680,8 +799,8 @@ test('computer players finish whole games without getting stuck, and view() neve
 
 test('host skip moves a stalled player on', () => {
   const s = fresh();
-  give(s, ann(s), PROP, PROP, PROP, PROP, PROP, PROP);
-  s.decks.deck.push(structuredClone(PROP), structuredClone(PROP));
+  give(s, ann(s), OPP, OPP, OPP, OPP, OPP, OPP);
+  s.decks.deck.push(structuredClone(OPP), structuredClone(OPP));
   hostAction(s, { type: 'skip' });
   assert.equal(view(s).current, 'p2');
   assert.equal(ann(s).hand.length, HAND_LIMIT);

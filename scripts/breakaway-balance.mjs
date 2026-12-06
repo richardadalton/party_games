@@ -7,12 +7,15 @@
 //   - bold players retire younger when it works, but often go bankrupt along the way
 //   - the game is a race (it ends at the first retirement), so the winner is usually in their late 40s: that's fine
 //   - each style wins a fair share; a bankrupt player can still come back and win; a casino long shot now and then
-// Settled at: deal cash flow ×0.55, bank rate 7% to start, savings fund $20/mo per $1,000. Report as of then:
+// Settled at: deal cash flow ×0.55, bank rate 7% to start, savings fund $20/mo per $1,000 (since: cards 3%). Report as of then:
 //   cautious solo median 70 · bold solo median 64, half go bankrupt · 4-player winner median 49 ·
 //   wins cautious 19% / balanced 29% / bold 27% of seats
 // As a card game (same economy), December 2026:
 //   cautious solo median 56 · balanced 52 · bold 58, 11% go bankrupt · 4-player winner median 45 ·
 //   wins cautious 21% / balanced 26% / bold 28% of seats
+// One draw and one play a turn (opportunity cards, shares as small deals, cards 3%), deal cash flow ×0.95, December 2026:
+//   cautious solo median 59 · balanced 57 · bold 56 · 4-player winner median 47, 10% of games see a bankruptcy ·
+//   wins cautious 21% / balanced 26% / bold 29% of seats
 import { setup, action, bot, BOT_STYLES, START_AGE } from '../games/breakaway/game.js';
 
 const N = Number(process.argv[2]) || 1000;

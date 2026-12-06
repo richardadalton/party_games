@@ -1,5 +1,6 @@
 // Breakaway client. The hub calls renderBoard() for shared screens and renderSeat() for a player's device.
-// The TV shows everything public: the deals on the table, the stock ticker, what just happened, everyone's progress.
+// The TV shows everything public: the table (the decks, the card just drawn, the deal just turned up and the last thing
+// that happened), the stock ticker and everyone's progress.
 // A phone shows what's private (your hand and your financial statement) and the controls you need right now.
 import { esc } from '/lib/net.js';
 import { count, flow, money } from '/lib/format.js';
@@ -8,15 +9,14 @@ import { boardHead, hero, onActions, playAgain, player, thinking } from '/lib/ga
 const annuity = (balance, rate, n) => Math.ceil((balance * rate) / (1 - (1 + rate) ** -n) / 10) * 10;
 const paymentAfter = (d, balance) =>
   balance <= 0 ? 0 : d.left ? annuity(balance, d.rate, d.left) : Math.max(10, Math.round((d.payment * balance) / d.balance / 10) * 10);
-const CARD_RATE = 0.02;
+const CARD_RATE = 0.03;
 
 const nameOf = (v, id, viewerId) => (id === viewerId ? 'You' : esc(player(v, id)?.name ?? '?'));
 const COLORS = ['#f59e0b', '#38bdf8', '#f472b6', '#a3e635', '#c084fc', '#fb7185'];
 const colorOf = (v, id) => COLORS[v.players.findIndex((p) => p.id === id) % COLORS.length];
-const pct = (p) => Math.min(100, Math.round((p.passive / Math.max(1, p.expenses)) * 100));
+const pct = (p) => Math.max(0, Math.min(100, Math.round((p.passive / Math.max(1, p.expenses)) * 100)));
 const row = (k, val, cls = '') => `<div class="ba-kv ${cls}"><span>${k}</span><b>${val}</b></div>`;
 
-const LEAD = { prop: { icon: '🏠', name: 'Property lead' }, biz: { icon: '🏪', name: 'Business lead' }, any: { icon: '⭐', name: 'Hot tip' } };
 const TYPE = { house: 'house', condo: 'condo', plex: 'plex', apartment: 'apartment block', land: 'land', business: 'business', mall: 'strip mall' };
 // How things that happen at once look in the list of draws.
 const HAPPEN = {
@@ -40,21 +40,14 @@ function diceHtml(v, el) {
   return `<div class="ba-dice ${fresh ? 'rolling' : ''}">${v.dice.map(die).join('')}</div>`;
 }
 
-const leadIcons = (d) => LEAD[d.lead].icon.repeat(d.leads);
 const returnOf = (d) => (d.cf > 0 ? `${Math.round(((d.cf * 12) / d.down) * 100)}%/yr` : '');
 
 // ---------- the table (shared screen) ----------
 
-// One deal on the table.
-function dealHtml(d) {
-  return `<article class="ba-deal ${d.lead}">
-    <header><span class="ba-leads" title="${d.leads} ${LEAD[d.lead].name.toLowerCase()}${d.leads > 1 ? 's' : ''}">${leadIcons(d)}</span><span>${esc(TYPE[d.type])}</span></header>
-    <h4>${esc(d.title)}</h4>
-    ${row('Down', money(d.down), 'strong')}
+// A deal's numbers: down payment, cash flow, and the small print.
+const dealFacts = (d) => `${row('Down', money(d.down), 'strong')}
     ${row('Cash flow', `${flow(d.cf)}/mo`, d.cf > 0 ? 'good' : d.cf < 0 ? 'bad' : '')}
-    <div class="ba-dealfoot muted">${money(d.price)}${d.units ? ` · ${d.units} units` : ''}${d.acres ? ` · ${d.acres} acres` : ''}${returnOf(d) ? ` · ${returnOf(d)}` : ''}</div>
-  </article>`;
-}
+    <div class="ba-dealfoot muted">${esc(TYPE[d.type])} · price ${money(d.price)}${d.units ? ` · ${d.units} units` : ''}${d.acres ? ` · ${d.acres} acres` : ''}${returnOf(d) ? ` · ${returnOf(d)}` : ''}</div>`;
 
 function tickerHtml(v) {
   return `<ul class="ba-ticker">${v.prices
@@ -78,7 +71,7 @@ function cardHtml(v, c) {
       tone = c.price > c.was ? 'market good' : c.price < c.was ? 'market bad' : 'market';
       label = 'News';
       head = `${esc(t.name)} <span class="ba-sym">${c.sym}</span>`;
-      body = `<div class="ba-price">${money(c.price)}<small> a share, was ${money(c.was)}</small></div><p>Anyone with a broker tip may buy at this price on their turn. Holders may sell.</p>`;
+      body = `<div class="ba-price">${money(c.price)}<small> a share, was ${money(c.was)}</small></div><p>Holders may sell at this price on their turn.</p>`;
       break;
     }
     case 'split': {
@@ -113,11 +106,19 @@ function cardHtml(v, c) {
       head = '📦 Laid off';
       body = `<p>A month of costs with no pay, and the next turn (and its payday) is missed.</p>`;
       break;
-    case 'bought':
-      tone = 'deal';
-      label = `Bought by ${esc(player(v, c.by).name)}`;
-      body = `<div class="ba-price">${money(c.down)}<small> down${c.negotiated ? ', negotiated' : ''}</small></div>${row('Cash flow', `${flow(c.cf)} a month`, c.cf >= 0 ? 'good' : 'bad')}`;
+    case 'offer': {
+      const by = esc(player(v, c.by).name);
+      tone = c.passed ? 'market' : 'deal';
+      const what = c.passed ? `passed by ${by}` : c.boughtQty ? `${by} bought ${count(c.boughtQty)}` : c.bought ? `bought by ${by}${c.negotiated ? ', negotiated' : ''}` : `turned up by ${by}`;
+      label = `${esc(v.sizes[c.size].name)} · ${what}`;
+      if (c.type === 'stock') {
+        const t = v.prices.find((x) => x.sym === c.sym);
+        head = `${esc(t.name)} <span class="ba-sym">${c.sym}</span>`;
+        body = `<div class="ba-price">${money(c.price)}<small> a share${c.price !== c.was ? `, was ${money(c.was)}` : ''}</small></div>
+          <p>${t.dividend ? `Pays ${money(t.dividend)} a unit a month.` : `Usually ${money(t.low)}–${money(t.high)}.`} The new price for everyone: holders may sell at it on their turn.</p>`;
+      } else body = dealFacts(c) + (c.text ? `<p>${esc(c.text)}</p>` : '');
       break;
+    }
     case 'sell':
       tone = 'market good';
       label = `${esc(player(v, c.by).name)} sells`;
@@ -153,7 +154,9 @@ function cardHtml(v, c) {
     const d = c.discipline;
     body += `<div class="ba-discipline ${c.resisted ? 'won' : 'lost'}">🧘 ${d.months} months saved: needed ${d.need}+, rolled ${d.roll}. ${c.resisted ? '<b>Resisted!</b>' : 'Gave in.'}</div>`;
   }
-  return `<article class="ba-card ${tone}"><header>${label}</header><h2>${head}</h2>${body}</article>`;
+  // Whose card it was, unless the label already says.
+  const who = c.by && !['offer', 'sell'].includes(c.kind) ? ` · ${esc(player(v, c.by)?.name ?? '')}` : '';
+  return `<article class="ba-card ${tone}"><header>${label}${who}</header><h2>${head}</h2>${body}</article>`;
 }
 
 function casinoHtml(v) {
@@ -184,8 +187,8 @@ function status(v, viewerId) {
   const waiting = v.waiting.length ? ` <span class="muted">Waiting for ${v.waiting.map(esc).join(', ')}.</span>` : '';
   const line = {
     draw: `${a}: payday, then draw.`,
-    pick: `${a} ${you ? 'are' : 'is'} choosing a card to put back (charity).`,
     splurge: `${a} ${you ? 'have' : 'has'} a splurge to pay for.`,
+    deal: `${a} ${you ? 'are' : 'is'} deciding whether to buy the deal.`,
     play: `${a} ${you ? 'are' : 'is'} playing ${you ? 'your' : 'their'} turn.`,
   }[v.phase];
   return `${line}${dots}${waiting}`;
@@ -239,7 +242,49 @@ function symbolsHtml(v) {
   return `<h3>Status symbols</h3><ul class="ba-symbols">${rows}</ul><div class="small muted">Price to the next buyer · upkeep · ● resales used</div>`;
 }
 
-const logHtml = (v) => `<ol class="ba-log">${[...v.log].reverse().map((l) => `<li>${esc(l)}</li>`).join('')}</ol>`;
+// A face-down deck: a stack whose thickness shows roughly how many cards are left.
+function pileHtml(label, n, cls) {
+  const layers = Math.max(1, Math.min(5, Math.ceil(n / 10)));
+  const edge = Array.from({ length: layers }, (_, i) => `${(i + 1) * 2}px ${(i + 1) * 2}px 0 ${i % 2 ? '#d6d3c4' : '#f5f2e3'}`).join(', ');
+  return `<div class="ba-pile ${cls}"><div class="ba-back" style="box-shadow: ${edge}, ${layers * 2 + 4}px ${layers * 2 + 6}px 14px #0009"><b>${label}</b><small>${n} cards</small></div></div>`;
+}
+const slotHtml = (text) => `<div class="ba-slot">${text}</div>`;
+
+// The table: the last thing that happened along the top; the draw deck with what was just drawn beside it; the two deal
+// decks with the deal just turned up beside them.
+// The table redraws on every change; only something new (a new card, a new event) plays its entrance animation.
+const seenOnTable = new WeakMap();
+function fresh(el, slot, key) {
+  const seen = seenOnTable.get(el) || {};
+  seenOnTable.set(el, { ...seen, [slot]: key });
+  return seen[slot] !== key ? ' enter' : '';
+}
+const entering = (html, cls) => html.replace('class="ba-card ', `class="ba-card${cls} `);
+
+function feltHtml(v, el) {
+  const last = v.log.at(-1);
+  const c = v.card;
+  const happening = v.casino
+    ? entering(casinoHtml(v), fresh(el, 'card', `casino:${v.rollId}`))
+    : c && entering(cardHtml(v, c), fresh(el, 'card', `${c.kind}:${c.id}:${c.resisted}:${c.done}`));
+  const d = v.dealCard;
+  const deal = d && entering(cardHtml(v, d), fresh(el, 'deal', `${d.id}:${d.passed}:${d.bought}:${d.boughtQty}`));
+  const lastCls = fresh(el, 'last', `${v.log.length}:${last}`);
+  return `<section class="ba-felt">
+    ${last ? `<div class="ba-last${lastCls}">${esc(last)}</div>` : ''}
+    <div class="ba-zones">
+      <div class="ba-zone">
+        <div class="ba-cards">${pileHtml('Breakaway', v.deckLeft, 'pile-game')}
+          <div class="ba-faceup">${happening || slotHtml('Life and market cards land here')}</div></div>
+        <div class="ba-caption">${drawnHtml(v)}${diceHtml(v, el)}</div>
+      </div>
+      <div class="ba-zone">
+        <div class="ba-cards">${pileHtml('Small deals', v.smallLeft, 'pile-small')}${pileHtml('Large deals', v.largeLeft, 'pile-large')}
+          <div class="ba-faceup">${deal || slotHtml('Play an opportunity to turn up a deal')}</div></div>
+      </div>
+    </div>
+  </section>`;
+}
 
 export function renderBoard(el, ctx) {
   const v = ctx.view;
@@ -248,28 +293,35 @@ export function renderBoard(el, ctx) {
   const cur = v.current && player(v, v.current);
   const skip = ctx.isOwner && cur && !cur.bot ? `<button class="ba-skip" data-act="skip">Skip ${esc(cur.name)}</button>` : '';
   const again = v.phase === 'over' ? playAgain(ctx) : '';
-  const happening = v.casino ? casinoHtml(v) : cardHtml(v, v.card);
   const facts = `<span>Bank rate <b>${Math.round(v.bankRate * 100)}%</b></span><span>Age <b>${v.age}</b>${v.rounds ? `<span class="muted"> · stops at ${v.age - v.round + v.rounds}</span>` : ''}</span>`;
   el.innerHTML = `${boardHead(ctx, 'Breakaway', '', facts)}
     ${v.phase === 'over' ? finalHtml(v, null) : ''}
     <div class="ba-layout">
       <section class="ba-main">
         ${v.phase === 'over' ? `<div class="row">${again}</div>` : `<div class="ba-status panel"><div class="grow">${status(v, null)}</div>${skip}</div>`}
-        <section class="ba-table">
-          <h3>Deals on the table <span class="muted small">· leads needed: 🏠 property · 🏪 business · ⭐ either</span></h3>
-          <div class="ba-row">${v.row.map(dealHtml).join('')}</div>
-        </section>
         <section class="ba-now">
-          <div class="ba-happening">${drawnHtml(v)}${diceHtml(v, el)}${happening || '<div class="ba-logo">Breakaway<small>Passive income › expenses</small></div>'}</div>
-          <div class="panel"><h3>Stocks</h3>${tickerHtml(v)}<div class="small muted">Buy with a broker tip card · sell any time on your turn</div></div>
+          ${feltHtml(v, el)}
+          <div class="panel"><h3>Stocks</h3>${tickerHtml(v)}<div class="small muted">Shares come up as small deals · sell any time on your turn</div></div>
         </section>
       </section>
       <aside class="ba-side">
         <section class="panel">${playersHtml(v, null)}</section>
         <section class="panel">${symbolsHtml(v)}</section>
-        <section class="panel"><h3>What happened</h3>${logHtml(v)}</section>
       </aside>
     </div>`;
+  fitCards(el);
+}
+
+// Face-up cards on the table are a fixed size; a long one (a used status symbol, a splurge with finance) shrinks its
+// text until it fits.
+function fitCards(el) {
+  for (const card of el.querySelectorAll('.ba-faceup .ba-card')) {
+    let size = 100;
+    while (card.scrollHeight > card.clientHeight + 1 && size > 55) {
+      size -= 5;
+      card.style.fontSize = `${0.84 * (size / 100)}em`;
+    }
+  }
 }
 
 // ---------- seat (a player's device) ----------
@@ -293,24 +345,27 @@ function betPanel(me, title, leave) {
 // How a card in your hand reads, and what you can do with it now.
 function handCardHtml(v, me, c, playing) {
   const discard = playing ? `<button class="ba-link" data-act="discard" data-discard="${c.id}">Discard</button>` : '';
+  const canPlay = playing && !v.played; // one play a turn; discarding is always allowed
   let title = '';
   let text = '';
   let acts = '';
   switch (c.kind) {
-    case 'lead':
-      title = `${LEAD[c.lead].icon} ${LEAD[c.lead].name}`;
-      text = c.lead === 'any' ? 'Counts as a property or a business lead.' : `Pays for ${c.lead === 'prop' ? 'property' : 'a business'} on the table.`;
+    case 'opportunity': {
+      // Opportunities are shown as one stack: c.n of them.
+      const large = v.sizes.large.cards;
+      title = `🔑 Opportunity${c.n > 1 ? ` ×${c.n}` : ''}`;
+      text = `Play 1 to turn up a small deal, or ${large} together for a large deal.`;
+      if (canPlay)
+        acts = `<div class="row"><button class="primary grow" data-act="opp" data-size="small">Small deal (1)</button>
+          <button class="grow" data-act="opp" data-size="large" ${c.n < large ? 'disabled' : ''}>Large deal (${large})</button></div>`;
       break;
-    case 'tip':
-      title = '📈 Broker tip';
-      text = 'Buy shares in one stock at today’s price.';
-      break;
+    }
     case 'sell': {
       title = `🤝 ${esc(c.title)}`;
       const each = { plex: 'unit', apartment: 'unit', land: 'acre' }[c.target];
       text = c.pct != null ? `Any ${TYPE[c.target]}: ${c.pct >= 0 ? '+' : '−'}${Math.round(Math.abs(c.pct) * 100)}% on what you paid.` : `${c.biz ? 'That business' : `Any ${TYPE[c.target]}`}: ${money(c.price ?? c.unit)}${each ? ` a ${each}` : ''}.`;
       if (!c.offers.length) text += ' <span class="muted">You own nothing it wants yet.</span>';
-      else if (playing)
+      else if (canPlay)
         acts = c.offers
           .map((o) => {
             const net = o.offer - o.mortgage;
@@ -323,51 +378,80 @@ function handCardHtml(v, me, c, playing) {
     case 'casino':
       title = '🎰 Casino chip';
       text = 'Place one bet; then everyone else may join in.';
-      if (playing && !v.casino) acts = draft.chip === c.id ? betPanel(me, 'One bet', '<button class="big wide" data-act="nochip">Not now</button>') : `<button data-act="chip" data-chip="${c.id}">Play: place a bet</button>`;
+      if (canPlay && !v.casino) acts = draft.chip === c.id ? betPanel(me, 'One bet', '<button class="big wide" data-act="nochip">Not now</button>') : `<button data-act="chip" data-chip="${c.id}">Play: place a bet</button>`;
       break;
     case 'charity':
       title = '🤝 Charity';
-      text = `Give ${money(c.gift)} (10% of your income): for three turns, draw an extra card and put one back.`;
-      if (playing) acts = `<button data-act="play" data-play="${c.id}" ${c.gift > me.cash || me.charity ? 'disabled' : ''}>Give ${money(c.gift)}</button>`;
+      text = `Give ${money(c.gift)} (10% of your income): for three turns, draw two cards and keep both.`;
+      if (canPlay) acts = `<button data-act="play" data-play="${c.id}" ${c.gift > me.cash || me.charity ? 'disabled' : ''}>Give ${money(c.gift)}</button>`;
       break;
     case 'negotiate':
       title = '🗣️ Negotiate';
       text = '25% off the down payment of a deal you buy.';
       break;
+    case 'transfer': {
+      title = '💳 Balance transfer';
+      text = `Your credit cards cost nothing for ${c.paydays} paydays. A ${Math.round(c.feePct * 100)}% fee is added to the balance.`;
+      if (!c.balance) text += ' <span class="muted">Nothing on your cards yet.</span>';
+      else if (c.active) text += ' <span class="muted">Your cards are interest-free already.</span>';
+      else if (canPlay) acts = `<button class="primary" data-act="play" data-play="${c.id}">Move ${money(c.balance)} to 0% (fee ${money(c.fee)})</button>`;
+      break;
+    }
     case 'hustle':
       title = '💼 Side hustle';
       text = `${money(c.pay)} now (half a month’s salary).`;
-      if (playing) acts = `<button class="primary" data-act="play" data-play="${c.id}">Play: +${money(c.pay)}</button>`;
+      if (canPlay) acts = `<button class="primary" data-act="play" data-play="${c.id}">Play: +${money(c.pay)}</button>`;
       break;
   }
-  return `<li class="ba-handcard ${c.kind} ${c.lead || ''}"><div class="row"><b class="grow">${title}</b>${discard}</div><div class="small">${text}</div>${acts}</li>`;
+  return `<li class="ba-handcard ${c.kind}"><div class="row"><b class="grow">${title}</b>${discard}</div><div class="small">${text}</div>${acts}</li>`;
 }
 
 function handHtml(v, me, playing) {
   const over = me.hand.length > v.handLimit;
   return `<h3>Your hand <span class="muted small">· ${me.hand.length} of ${v.handLimit}${over ? ` · <span class="bad">discard ${me.hand.length - v.handLimit} before you end your turn</span>` : ''}</span></h3>
-    ${me.hand.length ? `<ul class="ba-hand">${me.hand.map((c) => handCardHtml(v, me, c, playing)).join('')}</ul>` : '<p class="muted small">No cards.</p>'}`;
+    ${playing && v.played ? '<p class="muted small">You’ve made your play this turn. You can still sell shares, save, borrow and repay.</p>' : ''}
+    ${me.hand.length ? `<ul class="ba-hand">${stacked(me.hand).map((c) => handCardHtml(v, me, c, playing)).join('')}</ul>` : '<p class="muted small">No cards.</p>'}`;
 }
 
-function dealsHtml(v, me) {
-  const rows = v.row
-    .map((d) => {
-      const can = me.canBuy.find((x) => x.id === d.id);
-      const down = draft.neg && me.hasNegotiate ? can.negotiated : d.down;
-      const short = down - me.cash;
-      const need = Math.ceil(short / 1000) * 1000;
-      const kind = d.lead === 'biz' ? 'business' : 'property';
-      const missing = d.leads - (can.have || 0);
-      const btn = !can.leads
-        ? `<span class="muted small ba-needs">needs ${missing === d.leads ? '' : `${missing} more `}${kind} lead${missing > 1 ? 's' : ''}<br>(${LEAD[d.lead].icon} or ⭐)</span>`
-        : short > 0
-          ? me.maxLoan >= need ? `<button class="ba-link" data-act="borrowshort" data-amount="${need}">Borrow ${money(need)}</button>` : `<span class="muted small">${money(short)} short</span>`
-          : `<button class="primary" data-act="buy" data-buy="${d.id}">Buy: ${money(down)}</button>`;
-      return `<div class="ba-offer"><div class="grow"><b>${leadIcons(d)} ${esc(d.title)}</b><div class="small muted">${money(d.down)} down · ${flow(d.cf)}/mo${returnOf(d) ? ` · ${returnOf(d)}` : ''}</div></div>${btn}</div>`;
-    })
-    .join('');
-  const neg = me.hasNegotiate ? `<label class="small ba-neg"><input type="checkbox" data-act="neg" ${draft.neg ? 'checked' : ''}> Use Negotiate: 25% off the down payment</label>` : '';
-  return `<h3>Deals on the table</h3>${neg}${rows}`;
+// Opportunity cards are all alike, so the hand shows them as one stack (in place of the first).
+function stacked(hand) {
+  const opps = hand.filter((c) => c.kind === 'opportunity');
+  return hand.filter((c) => c.kind !== 'opportunity' || c === opps[0]).map((c) => (c.kind === 'opportunity' ? { ...c, n: opps.length } : c));
+}
+
+// The deal your opportunity cards turned up: buy it or pass.
+function offerHtml(v, me) {
+  const d = v.offer;
+  if (d.type === 'stock') return sharesOfferHtml(v, me, d);
+  const down = draft.neg && me.hasNegotiate ? me.negotiated : d.down;
+  const short = down - me.cash;
+  const need = Math.ceil(short / 1000) * 1000;
+  const neg = me.hasNegotiate ? `<label class="small ba-neg"><input type="checkbox" data-act="neg" ${draft.neg ? 'checked' : ''}> Use Negotiate: 25% off the down payment (${money(me.negotiated)})</label>` : '';
+  const borrow = short <= 0 ? '' : me.maxLoan >= need
+    ? `<p class="small">You’re ${money(short)} short. <button class="ba-link" data-act="borrowshort" data-amount="${need}">Borrow ${money(need)}</button></p>`
+    : `<p class="small muted">You’re ${money(short)} short, and the bank will lend you only ${money(me.maxLoan)}.</p>`;
+  return `<h3>${esc(v.sizes[d.size].name)}: ${esc(d.title)}</h3>
+    <div class="ba-deal">${dealFacts(d)}</div>
+    ${d.text ? `<p class="small muted">${esc(d.text)}</p>` : ''}
+    ${neg}${borrow}
+    <div class="row"><button class="primary big grow" data-act="buy" ${short > 0 ? 'disabled' : ''}>Buy: ${money(down)} down</button>
+      <button class="big grow" data-act="passdeal">Pass</button></div>`;
+}
+
+// A stock deal: buy as many shares as you like at the card's price, or pass.
+function sharesOfferHtml(v, me, d) {
+  const t = v.prices.find((x) => x.sym === d.sym);
+  const h = me.stocks.find((x) => x.sym === d.sym);
+  const maxBuy = Math.floor(me.cash / d.price);
+  const steps = d.price >= 500 ? [1, 5] : [10, 100, 1000];
+  draft.qty = Math.max(0, Math.min(draft.qty, maxBuy));
+  return `<h3>${esc(v.sizes[d.size].name)}: ${esc(t.name)} <span class="muted">${d.sym}</span></h3>
+    <p class="small">${money(d.price)} a share${d.price !== d.was ? ` (was ${money(d.was)})` : ''}. ${t.dividend ? `Pays ${money(t.dividend)} a unit a month.` : `Usually ${money(t.low)}–${money(t.high)}.`}
+      ${h ? `You have ${count(h.qty)}, bought at about ${money(h.avg)}.` : ''}</p>
+    ${stepper('qty', draft.qty, { min: 0, max: maxBuy, steps })}
+    <p class="muted small">Up to ${count(maxBuy)} with your cash. Need more? Borrow from the bank below first.</p>
+    <div class="row"><button class="primary big grow" data-act="buyshares" ${draft.qty ? '' : 'disabled'}>Buy ${count(draft.qty)} for ${money(draft.qty * d.price)}</button>
+      <button class="big grow" data-act="passdeal">Pass</button></div>`;
 }
 
 function stocksHtml(v, me) {
@@ -382,14 +466,13 @@ function stocksHtml(v, me) {
   if (sym) {
     const t = v.prices.find((x) => x.sym === sym);
     const h = me.stocks.find((x) => x.sym === sym);
-    const maxBuy = me.hasTip ? Math.floor(me.cash / t.price) : 0;
     const steps = t.price >= 500 ? [1, 5] : [10, 100, 1000];
-    draft.qty = Math.max(-(h?.qty || 0), Math.min(draft.qty, maxBuy));
+    draft.qty = Math.max(-(h?.qty || 0), Math.min(draft.qty, 0));
     panel = `<p class="small muted">${esc(t.name)} at ${money(t.price)}${t.dividend ? `, pays ${money(t.dividend)} a unit a month` : `; usually ${money(t.low)}–${money(t.high)}`}. ${h ? `You have ${count(h.qty)}, bought at about ${money(h.avg)}.` : ''}</p>
-      ${stepper('qty', draft.qty, { min: -(h?.qty || 0), max: maxBuy, steps })}
+      ${h ? stepper('qty', draft.qty, { min: -h.qty, max: 0, steps }) : ''}
       <div class="row">${h ? `<button data-act="sellall">Sell all ${count(h.qty)}</button>` : ''}<span class="grow"></span>
-        <button class="primary" data-act="trade" ${draft.qty ? '' : 'disabled'}>${draft.qty >= 0 ? `Buy ${count(draft.qty)}` : `Sell ${count((-draft.qty))}`} for ${money(Math.abs(draft.qty) * t.price)}</button></div>
-      ${me.hasTip ? '<p class="muted small">Buying uses your broker tip.</p>' : '<p class="muted small">You need a broker tip card to buy.</p>'}`;
+        ${h ? `<button class="primary" data-act="trade" ${draft.qty ? '' : 'disabled'}>Sell ${count(-draft.qty)} for ${money(-draft.qty * t.price)}</button>` : ''}</div>
+      <p class="muted small">Shares are bought when a stock comes up as a small deal.</p>`;
   }
   return `<h3>Stocks</h3><div class="ba-stocks">${list}</div>${panel}`;
 }
@@ -415,17 +498,8 @@ function controls(v, me) {
     parts.push(betPanel(me, `${nameOf(v, v.current, me.id)} is at the casino: one bet?`, '<button class="big wide" data-act="pass">No bet</button>'));
   }
   if (turn && v.phase === 'draw') {
-    const n = 2 + (me.charity ? 1 : 0);
-    parts.push(`<button class="primary big wide" data-act="draw">💰 Payday ${money(me.payday)} & draw ${n}</button>${me.charity ? `<p class="muted small">Charity: you’ll put one back (${me.charity} turn${me.charity > 1 ? 's' : ''} left).</p>` : ''}`);
-  }
-  if (turn && v.phase === 'pick') {
-    const list = me.pick
-      .map((x) => {
-        const what = x.kind === 'lead' ? `${LEAD[x.lead].icon} ${LEAD[x.lead].name}` : x.kind === 'sell' ? `🤝 Buyer: ${esc(x.title)}` : x.kind === 'tip' ? '📈 Broker tip' : x.kind === 'casino' ? '🎰 Casino chip' : x.kind === 'charity' ? '🤝 Charity' : x.kind === 'negotiate' ? '🗣️ Negotiate' : x.kind === 'hustle' ? '💼 Side hustle' : HAPPEN[x.kind];
-        return `<div class="ba-offer"><span class="grow">${what}</span><button data-act="putback" data-putback="${x.id}">Put back</button></div>`;
-      })
-      .join('');
-    parts.push(`<h3>Charity: put one card back</h3><p class="muted small">It goes to the bottom of the deck. The rest are yours (or happen to you).</p>${list}`);
+    const n = v.draw + (me.charity ? 1 : 0);
+    parts.push(`<button class="primary big wide" data-act="draw">💰 Payday ${money(me.payday)} & draw ${n > 1 ? n : 'a card'}</button>${me.charity ? `<p class="muted small">Charity: an extra card (${me.charity} turn${me.charity > 1 ? 's' : ''} left).</p>` : ''}`);
   }
   if (turn && v.phase === 'splurge') {
     const f = c.finance;
@@ -441,10 +515,10 @@ function controls(v, me) {
       ${f ? `<button class="big grow" data-act="finance" ${f.declined ? 'disabled' : ''}><b>Finance: ${money(f.down)} now</b><small>then ${money(f.payment)}/mo for ${f.term} paydays, then it’s gone</small>${onCard(f.down)}</button>` : ''}</div>
       ${f?.declined ? `<p class="muted small">Finance declined. ${esc(f.declined)}</p>` : ''}`);
   }
+  if (turn && v.phase === 'deal') parts.push(offerHtml(v, me));
   if (turn && v.phase === 'play') {
     const over = me.hand.length > v.handLimit;
     const waiting = v.waiting.length ? `<p class="muted small">Waiting for ${v.waiting.map(esc).join(', ')}.</p>` : '';
-    parts.push(dealsHtml(v, me));
     parts.push(handHtml(v, me, true));
     parts.push(stocksHtml(v, me));
     parts.push(`${waiting}<button class="primary big wide" data-act="end" ${over || v.waiting.length ? 'disabled' : ''}>End turn</button>`);
@@ -487,7 +561,7 @@ function statementHtml(me) {
     line('Taxes', money(me.tax)),
     line('Living costs', money(me.other)),
     me.kids && line(`Children${note(`${me.kids} × ${money(me.perChild)}`)}`, money(me.kids * me.perChild)),
-    ...me.debts.map((d) => line(`${esc(d.name)}${d.left ? note(`${d.left} more`) : ''}`, money(d.payment))),
+    ...me.debts.map((d) => line(`${esc(d.name)}${d.left ? note(`${d.left} more`) : ''}${d.free ? note(`0% for ${d.free} more payday${d.free > 1 ? 's' : ''}`) : ''}`, money(d.free ? 0 : d.payment))),
     me.loan && line('Bank loan', money(me.loan * me.bankRate)),
     ...me.toys.map((t) => line(`${t.icon} ${esc(t.name)} upkeep${t.wreck ? note('worn out') : ''}`, money(t.upkeep), 'bad')),
   ].filter(Boolean);
@@ -534,19 +608,21 @@ function statementHtml(me) {
   </section>`;
 }
 
-// Cash in hand as months of expenses, and the roll it buys to resist a splurge (same steps as the server).
+// Cash saved (in hand plus savings) as months of expenses, and the roll it buys to resist a splurge (same steps as the server).
 const DISCIPLINE = [
+  { months: 3, need: 2 },
   { months: 2, need: 3 },
   { months: 1, need: 4 },
   { months: 0.5, need: 5 },
 ];
 function disciplineHtml(me) {
-  const months = me.cash / Math.max(1, me.expenses);
+  const saved = Math.max(0, me.cash) + me.fund;
+  const months = saved / Math.max(1, me.expenses);
   const now = DISCIPLINE.find((d) => months >= d.months);
   const next = [...DISCIPLINE].reverse().find((d) => months < d.months);
   const shown = Math.floor(months * 10) / 10;
-  const hint = next ? ` · ${money(Math.ceil(next.months * me.expenses - me.cash))} more for ${next.need}+` : '';
-  return `<div class="ba-reserve small">🧘 ${shown} months of cash: ${now ? `resist splurges on <b>${now.need}+</b>` : 'no roll to resist splurges'}<span class="muted">${hint}</span></div>`;
+  const hint = next ? ` · ${money(Math.ceil(next.months * me.expenses - saved))} more for ${next.need}+` : '';
+  return `<div class="ba-reserve small">🧘 ${shown} months saved${me.fund ? ' (cash + savings)' : ''}: ${now ? `resist splurges on <b>${now.need}+</b>` : 'no roll to resist splurges'}<span class="muted">${hint}</span></div>`;
 }
 
 export function renderSeat(el, ctx) {
@@ -604,11 +680,17 @@ export function renderSeat(el, ctx) {
       draft[b.dataset.step] += Number(b.dataset.by);
       redraw();
     },
-    buy: (b) => ctx.act({ type: 'buy', deal: Number(b.dataset.buy), negotiate: draft.neg && me.hasNegotiate }),
+    opp: (b) => ctx.act({ type: 'opportunity', size: b.dataset.size }),
+    buy: () => ctx.act({ type: 'buy', negotiate: draft.neg && me.hasNegotiate }),
+    passdeal: send({ type: 'pass' }),
+    buyshares: () => {
+      const qty = draft.qty;
+      draft.qty = 0;
+      ctx.act({ type: 'buy', qty });
+    },
     sell: (b) => ctx.act({ type: 'sell', card: Number(b.dataset.sell), asset: Number(b.dataset.asset) }),
     play: (b) => ctx.act({ type: 'play', card: Number(b.dataset.play) }),
     discard: (b) => ctx.act({ type: 'discard', card: Number(b.dataset.discard) }),
-    putback: (b) => ctx.act({ type: 'putBack', card: Number(b.dataset.putback) }),
     chip: (b) => {
       draft.chip = Number(b.dataset.chip);
       redraw();
