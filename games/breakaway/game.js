@@ -5,7 +5,7 @@
 //
 // Each round is a year. On your turn:
 //   1. Payday: collect your cash flow (income minus expenses); finance loans make a payment.
-//   2. Draw a card. If it's life (a splurge, a new baby, being laid off) or the market (news and shocks), it happens at
+//   2. Draw a card. If it's life (a splurge, a new baby, being laid off) or the market (rates, booms and shocks), it happens at
 //      once; anything else goes into your hand, which only you can see.
 //   3. Make one play: play one kind of card from your hand (one opportunity, or three for a large deal; a buyer; a casino
 //      chip; ...). A card that helps that play goes with it (negotiate, with a deal). Money moves are free and as many as
@@ -15,8 +15,7 @@
 // Deals: an opportunity card doesn't show a deal, it gives you the right to see one. Play one opportunity and the top
 // small deal is turned up; play three together for the top large deal. Everyone sees it; you buy it (down payment in
 // cash, borrowing first if you like) or pass, and either way the opportunities are spent.
-// Small deals include shares: the card sets that stock's price, and you may buy as many as you can pay for.
-// Hand cards: opportunities; buyers (sell one matching asset at their price, mortgage paid off from the sale); casino chips
+// Hand cards: opportunities; market (buy and sell shares for the rest of the turn); buyers (sell one matching asset at their price, mortgage paid off from the sale); casino chips
 // (one bet; then everyone else may place one bet too, and the odds favour the house); balance transfer (your credit
 // cards cost nothing for three paydays, for a 3% fee); charity (give 10% of your income:
 // for three turns draw two cards and keep both); negotiate (25% off a deal's down payment); side hustle (cash now).
@@ -26,7 +25,7 @@
 // Savings: any time, put cash in the savings fund in $1,000s: each pays $20 a month of passive income, safely, and
 // comes back out at $1,000. When you're short, savings are cashed in before borrowing or the cards.
 //
-// Money: you may borrow from the bank in $1,000s at a variable rate (7% a month to start; market news moves it), as long
+// Money: you may borrow from the bank in $1,000s at a variable rate (7% a month to start; market cards move it), as long
 // as your payday stays at $0 or more, and repay in $1,000s. You may pay down any debt to cut its monthly payment. If
 // you must pay and can't, the bank lends you what it can; if that's not enough, your property and businesses go to the
 // bank at half their down payment. If even that isn't enough, you're bankrupt: you lose everything (but your hand) and
@@ -106,21 +105,21 @@ export const BETS = {
 };
 
 // ---------- stocks ----------
-// Prices sit on the ticker; market news moves them. Shares are bought through small deals: a stock card sets that
-// stock's price on the ticker, and whoever turned it up may buy as many shares as they can pay for. Selling needs no
-// card: any holder may sell at the ticker price on their turn.
+// Prices move at the start of every turn: each stock goes up a step, down a step, or holds, within its range. Trading
+// takes a market card: playing one (your play for the turn) lets you buy and sell any shares at today's prices for the
+// rest of your turn. So a spike or a dip on someone else's turn can pass you by.
 export const STOCKS = {
-  QLN: { name: 'Quillon Tech', low: 5, high: 30, start: 15, prices: [5, 5, 10, 10, 15, 20, 25, 30] },
-  ORB: { name: 'Orbital Health', low: 5, high: 30, start: 15, prices: [5, 5, 10, 15, 20, 20, 25, 30] },
-  GFG: { name: 'Greenfield Grocers', low: 10, high: 20, start: 15, prices: [10, 10, 15, 15, 20, 20] },
-  TDE: { name: 'Tidewater Energy', low: 10, high: 25, start: 15, prices: [10, 10, 15, 20, 25] },
-  HIF: { name: 'Harbor Income Fund', dividend: 15, low: 1000, high: 1400, start: 1200, prices: [1000, 1000, 1200, 1400] }, // pays $15 a unit a month
+  QLN: { name: 'Quillon Tech', low: 5, high: 30, start: 15, step: 5 },
+  ORB: { name: 'Orbital Health', low: 5, high: 30, start: 15, step: 5 },
+  GFG: { name: 'Greenfield Grocers', low: 10, high: 20, start: 15, step: 5 },
+  TDE: { name: 'Tidewater Energy', low: 10, high: 25, start: 15, step: 5 },
+  HIF: { name: 'Harbor Income Fund', dividend: 15, low: 1000, high: 1400, start: 1200, step: 200 }, // pays $15 a unit a month
 };
 
 // ---------- deals ----------
 
 // Tuning: scales the monthly cash flow of every property and business deal (the game's main pace setting).
-export const DEAL_CF_SCALE = Number(globalThis.process?.env?.BA_CF_SCALE) || 0.95; // raised from 0.55 when turns became one draw and one play
+export const DEAL_CF_SCALE = Number(globalThis.process?.env?.BA_CF_SCALE) || 0.65;
 // Deal returns (a year's cash flow over the down payment) are pulled halfway towards a typical 88%, so the luck of the
 // draw decides less: no single card makes a career. Deals with no income (land, a startup) or a loss are left alone.
 const TYPICAL_RETURN = 0.88;
@@ -184,7 +183,7 @@ const perUnit = (target, title, unit) => ({ kind: 'sell', target, title, unit })
 const relative = (target, title, pct, extra = {}) => ({ kind: 'sell', target, title, pct, ...extra });
 
 // Tuning: how many opportunity cards are in the deck.
-export const OPPORTUNITIES = Number(globalThis.process?.env?.BA_OPPS) || 31;
+export const OPPORTUNITIES = Number(globalThis.process?.env?.BA_OPPS) || 55;
 export const SPLURGE_CARDS = Number(globalThis.process?.env?.BA_SPLURGES) || 10;
 
 // Cards you keep in your hand.
@@ -217,12 +216,12 @@ const KEEP = [
   ...many(3, { kind: 'negotiate' }),
   ...many(3, { kind: 'hustle' }),
   ...many(3, { kind: 'transfer' }),
+  ...many(Number(globalThis.process?.env?.BA_MARKET) || 10, { kind: 'market' }),
 ];
 
 // Cards that happen at once.
 const NOW = [
   ...many(SPLURGE_CARDS, { kind: 'splurge' }),
-  ...['QLN', 'ORB', 'GFG', 'TDE', 'HIF'].flatMap((sym) => many(2, { kind: 'news', sym })),
   { kind: 'split', sym: 'QLN', ratio: 2 }, { kind: 'split', sym: 'ORB', ratio: 2 }, { kind: 'split', sym: 'TDE', ratio: 2 },
   { kind: 'split', sym: 'GFG', ratio: 0.5 },
   { kind: 'boost', title: 'Rents rise across town', types: ['plex', 'apartment'], perUnit: 25, text: 'Every plex and apartment unit earns $25 more a month.' },
@@ -242,7 +241,7 @@ const NOW = [
 ];
 
 export const DECK = [...KEEP, ...NOW];
-export const isKeeper = (c) => ['opportunity', 'sell', 'casino', 'charity', 'negotiate', 'hustle', 'transfer'].includes(c.kind);
+export const isKeeper = (c) => ['opportunity', 'market', 'sell', 'casino', 'charity', 'negotiate', 'hustle', 'transfer'].includes(c.kind);
 export const NEGOTIATE_OFF = 0.25;
 export const hustlePay = (p) => Math.round(p.salary / 2 / 100) * 100;
 // Balance transfer: the credit cards cost nothing for a few paydays. The fee is added to the balance.
@@ -396,7 +395,7 @@ export const FINANCE_RATE = 0.005; // a payday (about 6% a year)
 export const CARD_RATE = Number(globalThis.process?.env?.BA_CARD_RATE) || 0.03; // a month, interest only: more than savings earn, so clearing the cards beats saving
 // The fixed payment that clears `balance` in `n` paydays at `rate`, rounded up to $10.
 export const annuity = (balance, rate, n) => Math.ceil((balance * rate) / (1 - (1 + rate) ** -n) / 10) * 10;
-// The bank rate is variable: market news moves it between RATE_MIN and RATE_MAX. Cheap money makes borrowing to buy
+// The bank rate is variable: rate cards move it between RATE_MIN and RATE_MAX. Cheap money makes borrowing to buy
 // pay; when rates jump, everyone carrying a big bank loan is squeezed. (Finance loans and cards are fixed-rate.)
 export const BANK_RATE = Number(globalThis.process?.env?.BA_BANK_RATE) || 0.07; // where it starts, a payday
 export const RATE_MIN = 0.03;
@@ -491,9 +490,7 @@ function note(s, text) {
 }
 
 // Decks are arrays of cards; the top is the end. An empty deck is reshuffled from the full set.
-// Shares come up as small deals: two cards for each stock.
-const STOCK_DEALS = Object.keys(STOCKS).flatMap((sym) => many(2, { kind: 'deal', type: 'stock', sym, title: `${STOCKS[sym].name} shares` }));
-const FULL = { deck: DECK, small: [...DEALS.filter((d) => sizeOf(d) === 'small'), ...STOCK_DEALS], large: DEALS.filter((d) => sizeOf(d) === 'large'), splurges: SPLURGES };
+const FULL = { deck: DECK, small: DEALS.filter((d) => sizeOf(d) === 'small'), large: DEALS.filter((d) => sizeOf(d) === 'large'), splurges: SPLURGES };
 function draw(s, deck) {
   if (!s.decks[deck].length) s.decks[deck] = shuffle(FULL[deck].map((c) => structuredClone(c)));
   const c = s.decks[deck].pop();
@@ -601,7 +598,7 @@ export function setup(players, options = {}) {
     phase: 'draw', // draw → splurge (a decision) → play ⇄ deal (buy or pass) → (next player) draw ; over
     queue: [], // cards drawn this turn still to resolve
     drawn: [], // this turn's draws, for the screen: { id, kind, public? }
-    // Face up on the table, each until another card replaces it: the last card that happened (a splurge, market news, a
+    // Face up on the table, each until another card replaces it: the last card that happened (a splurge, a rate change, a
     // sale), and the last deal turned up (passed or bought).
     card: null,
     dealCard: null,
@@ -613,6 +610,9 @@ export function setup(players, options = {}) {
     played: false, // the current player has made their one play this turn
     decks: { deck: [], small: [], large: [], splurges: [] },
     prices: Object.fromEntries(Object.entries(STOCKS).map(([sym, st]) => [sym, st.start])),
+    moves: {}, // how each price moved at the start of this turn
+    market: false, // the current player has played a market card: they may trade for the rest of the turn
+    traded: [], // stocks a computer player has bought this turn
     symbols: Object.fromEntries(SYMBOLS.map((y) => [y.key, { owner: null, sales: 0 }])),
     bankRate: BANK_RATE,
     seq: 0,
@@ -711,15 +711,6 @@ function happen(s, p, c) {
       payOrCharge(s, p, sc.cost);
       return false;
     }
-    case 'news': {
-      const st = STOCKS[c.sym];
-      const was = s.prices[c.sym];
-      const price = pick(st.prices);
-      s.prices[c.sym] = price;
-      s.card = { ...c, was, price, by: p.id };
-      note(s, `News: ${st.name} ${price > was ? 'rises' : price < was ? 'falls' : 'holds'} to ${money(price)}${price !== was ? ` (was ${money(was)})` : ''}.`);
-      return false;
-    }
     case 'split':
       s.card = { ...c, by: p.id };
       split(s, c);
@@ -805,6 +796,8 @@ function nextTurn(s) {
   s.queue = [];
   s.offer = null;
   s.played = false;
+  s.market = false;
+  s.traded = [];
   if (checkOver(s)) return;
   const n = s.players.length;
   let i = s.turn;
@@ -823,11 +816,25 @@ function nextTurn(s) {
     }
     s.turn = i;
     s.phase = 'draw';
+    movePrices(s);
     return;
   }
   // Everyone left is laid off at once: the loop has used up their skips, so just carry on.
   s.turn = s.players.findIndex(active);
   s.phase = 'draw';
+  movePrices(s);
+}
+
+// At the start of every turn each stock goes up a step, down a step, or holds (a third of the time each), within its
+// range.
+function movePrices(s) {
+  for (const [sym, st] of Object.entries(STOCKS)) {
+    const was = s.prices[sym];
+    const r = Math.random();
+    const next = r < 1 / 3 ? was - st.step : r < 2 / 3 ? was + st.step : was;
+    s.prices[sym] = Math.min(st.high, Math.max(st.low, next));
+    s.moves[sym] = s.prices[sym] - was;
+  }
 }
 
 // Anyone whose passive income now beats their expenses breaks away.
@@ -904,18 +911,8 @@ function playOpportunity(s, p, a) {
   for (const c of cards) takeCard(p, c.id);
   s.offer = { ...draw(s, a.size), size: a.size };
   const o = s.offer;
-  if (o.type === 'stock') {
-    // A stock card sets the price for everyone.
-    o.was = s.prices[o.sym];
-    o.price = pick(STOCKS[o.sym].prices);
-    s.prices[o.sym] = o.price;
-  }
   s.dealCard = { ...o, kind: 'offer', by: p.id };
   s.phase = 'deal';
-  if (o.type === 'stock') {
-    note(s, `${p.name} plays an opportunity: ${STOCKS[o.sym].name} at ${money(o.price)} a share${o.price !== o.was ? ` (was ${money(o.was)})` : ''}.`);
-    return;
-  }
   note(s, `${p.name} plays ${size.cards > 1 ? `${size.cards} opportunities` : 'an opportunity'}: ${o.title.toLowerCase()}, ${money(o.down)} down, ${o.cf >= 0 ? '+' : ''}${money(o.cf)} a month.`);
 }
 
@@ -928,7 +925,6 @@ function passDeal(s, p) {
 
 function buyDeal(s, p, a) {
   const deal = s.offer;
-  if (deal.type === 'stock') return buyShares(s, p, deal, a);
   const neg = a.negotiate ? p.hand.find((c) => c.kind === 'negotiate') : null;
   if (a.negotiate && !neg) throw new Error('You have no Negotiate card.');
   const down = dealDown(deal, !!neg);
@@ -960,29 +956,24 @@ function sellToBuyer(s, p, a) {
   else pay(s, p, -net);
 }
 
-// Shares from a stock deal: as many as you can pay for, at the price on the card.
-function buyShares(s, p, deal, a) {
-  const qty = Math.trunc(Number(a.qty));
-  if (!(qty > 0)) throw new Error('How many shares?');
-  const cost = qty * deal.price;
-  if (cost > p.cash) throw new Error(`That costs ${money(cost)} and you have ${money(p.cash)}. Borrow first?`);
-  p.cash -= cost;
-  const h = (p.stocks[deal.sym] ||= { qty: 0, paid: 0 });
-  h.qty += qty;
-  h.paid += cost;
-  s.offer = null;
-  s.phase = 'play';
-  s.dealCard = { ...s.dealCard, boughtQty: qty };
-  note(s, `${p.name} buys ${count(qty)} ${deal.sym} at ${money(deal.price)}.`);
-}
-
 function trade(s, p, a) {
   const st = Object.hasOwn(STOCKS, a.sym) ? STOCKS[a.sym] : null;
   if (!st) throw new Error('No such stock.');
   const qty = Math.trunc(Number(a.qty));
   if (!qty) throw new Error('How many shares?');
+  if (!s.market) throw new Error('Trading shares takes a market card.');
   const price = s.prices[a.sym];
-  if (qty > 0) throw new Error('Shares are bought when a stock comes up as a small deal.');
+  if (qty > 0) {
+    const cost = qty * price;
+    if (cost > p.cash) throw new Error(`That costs ${money(cost)} and you have ${money(p.cash)}. Borrow first?`);
+    p.cash -= cost;
+    const h = (p.stocks[a.sym] ||= { qty: 0, paid: 0 });
+    h.qty += qty;
+    h.paid += cost;
+    s.traded.push(a.sym);
+    note(s, `${p.name} buys ${count(qty)} ${a.sym} at ${money(price)}.`);
+    return;
+  }
   const h = p.stocks[a.sym];
   const n = -qty;
   if (!h || n > h.qty) throw new Error(`You have ${h?.qty || 0} ${a.sym}.`);
@@ -1244,6 +1235,10 @@ export function action(s, playerId, a = {}) {
         card.balance += fee;
         card.free = TRANSFER_PAYDAYS;
         note(s, `💳 ${p.name} moves ${money(card.balance - fee)} of credit card debt to a 0% card (${money(fee)} fee): no payments for ${TRANSFER_PAYDAYS} paydays.`);
+      } else if (c.kind === 'market') {
+        takeCard(p, c.id);
+        s.market = true;
+        note(s, `📈 ${p.name} plays a market card: they may buy and sell shares this turn.`);
       } else if (c.kind === 'hustle') {
         takeCard(p, c.id);
         const pay = hustlePay(p);
@@ -1366,13 +1361,27 @@ function dealMove(s, p) {
   return options[0]?.move || null;
 }
 
-// Shares at the bottom of their range are worth buying with spare cash (the income fund with more of it).
-function sharesMove(p, deal, st) {
-  const info = STOCKS[deal.sym];
-  if (deal.price > info.low) return null;
-  const budget = info.dividend ? p.cash - expenses(p) * 2 : (p.cash - expenses(p) * (1 + st.reserve)) / 2;
-  const qty = info.dividend ? Math.floor(budget / deal.price) : Math.floor(budget / deal.price / 100) * 100;
-  return qty > 0 ? { type: 'buy', qty } : null;
+// Shares to sell: at the top of their range, or worth twice what they paid (the income fund is kept).
+function shareSale(s, p) {
+  for (const [sym, h] of Object.entries(p.stocks)) {
+    const info = STOCKS[sym];
+    const price = s.prices[sym];
+    if (!info.dividend && (price >= info.high || price >= (h.paid / h.qty) * 2)) return { type: 'trade', sym, qty: -h.qty };
+  }
+  return null;
+}
+
+// Shares to buy: any stock at the bottom of its range, with spare cash (the income fund with more of it). Once a turn.
+function shareBuy(s, p) {
+  const st = styleOf(p);
+  for (const [sym, info] of Object.entries(STOCKS)) {
+    const price = s.prices[sym];
+    if (price > info.low || s.traded.includes(sym)) continue;
+    const budget = info.dividend ? p.cash - expenses(p) * 2 : (p.cash - expenses(p) * (1 + st.reserve)) / 2;
+    const qty = info.dividend ? Math.floor(budget / price) : Math.floor(budget / price / 100) * 100;
+    if (qty > 0) return { type: 'trade', sym, qty };
+  }
+  return null;
 }
 
 // When to play opportunities: three for a large deal once they could pay for a typical one (cash, savings, and the
@@ -1415,6 +1424,8 @@ function cardValue(p, c) {
       return 9;
     case 'transfer':
       return p.debts.some((d) => d.id === 'card' && !d.free) ? 7 : 3;
+    case 'market':
+      return Object.keys(p.stocks).length ? 6 : 3;
     case 'charity':
       return p.style === 'cautious' ? 3 : 2;
     case 'casino':
@@ -1425,7 +1436,6 @@ function cardValue(p, c) {
 }
 
 function decide(s, p) {
-  const st = styleOf(p);
   switch (s.phase) {
     case 'draw':
       return { type: 'draw' };
@@ -1437,13 +1447,10 @@ function decide(s, p) {
       return { type: 'splurge', finance: canFinance && p.cash < c.cost * 2 };
     }
     case 'deal':
-      return (s.offer.type === 'stock' ? sharesMove(p, s.offer, st) : dealMove(s, p)) || { type: 'pass' };
+      return dealMove(s, p) || { type: 'pass' };
     case 'play': {
-      for (const [sym, h] of Object.entries(p.stocks)) {
-        const info = STOCKS[sym];
-        const price = s.prices[sym];
-        if (!info.dividend && (price >= info.high || price >= (h.paid / h.qty) * 3)) return { type: 'trade', sym, qty: -h.qty };
-      }
+      const trade = s.market && (shareSale(s, p) || shareBuy(s, p));
+      if (trade) return trade;
       const play = s.played ? null : bestPlay(s, p);
       if (play) return play;
       const tidy = tidyUp(s, p);
@@ -1458,15 +1465,18 @@ function decide(s, p) {
   return null;
 }
 
-// A computer player's one play a turn, best first: a good sale, a deal, a balance transfer, a side hustle, charity,
-// the casino.
+// A computer player's one play a turn, best first: a good sale, cashing in shares, a deal, buying shares, a balance
+// transfer, a side hustle, charity, the casino.
 function bestPlay(s, p) {
   for (const c of p.hand.filter((x) => x.kind === 'sell')) {
     const sale = goodSale(p, c);
     if (sale) return { type: 'sell', card: c.id, asset: sale.asset.id };
   }
+  const market = p.hand.find((c) => c.kind === 'market');
+  if (market && shareSale(s, p)) return { type: 'play', card: market.id }; // cash in a spike
   const opp = opportunityMove(s, p);
   if (opp) return opp;
+  if (market && shareBuy(s, p)) return { type: 'play', card: market.id }; // buy a dip
   const transfer = p.hand.find((c) => c.kind === 'transfer');
   const card = p.debts.find((d) => d.id === 'card');
   if (transfer && card && !card.free && card.payment > transferFee(card) / TRANSFER_PAYDAYS) return { type: 'play', card: transfer.id };
@@ -1626,11 +1636,12 @@ export function view(s, playerId = null) {
     casino: s.casino,
     offer: s.offer,
     sizes: SIZES,
-    prices: Object.entries(STOCKS).map(([sym, st]) => ({ sym, name: st.name, price: s.prices[sym], low: st.low, high: st.high, dividend: st.dividend || 0 })),
+    prices: Object.entries(STOCKS).map(([sym, st]) => ({ sym, name: st.name, price: s.prices[sym], move: s.moves[sym] || 0, low: st.low, high: st.high, step: st.step, dividend: st.dividend || 0 })),
     deckLeft: s.decks.deck.length || FULL.deck.length,
     handLimit: HAND_LIMIT,
     draw: DRAW,
     played: s.played,
+    marketOpen: s.market,
     waiting: over ? [] : waitingFor(s).map((id) => s.players.find((q) => q.id === id).name),
     resales: RESALES,
     symbols: SYMBOLS.map((y) => {

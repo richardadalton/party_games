@@ -252,38 +252,49 @@ test('house and condo buyers offer a percentage of what the owner paid, rounded 
   assert.equal(offerFor({ ...card, pct: -0.15 }, { type: 'house', price: 60000 }), 51000);
 });
 
-test('stocks: news moves the price; a stock small deal sets it and you buy as many as you like; selling needs no card', () => {
+test('stocks: trading takes a market card (your play), then buy and sell freely that turn', () => {
   const s = fresh();
   const a = ann(s);
-  turn(s, a, [{ kind: 'news', sym: 'QLN' }, OPP]); // random 0: the first price in the list, $5
-  assert.equal(s.prices.QLN, 5);
-  assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 100 }), /small deal/);
+  turn(s, a, quiet);
   a.hand = [];
-  give(s, a, OPP);
-  s.prices.QLN = 20;
-  s.decks.small.push({ kind: 'deal', type: 'stock', sym: 'QLN', title: 'Quillon Tech shares' });
-  const rnd = Math.random;
-  Math.random = () => 0; // the card's price: $5
-  try {
-    action(s, 'p1', { type: 'opportunity', size: 'small' });
-  } finally {
-    Math.random = rnd;
-  }
-  assert.equal(s.prices.QLN, 5);
-  assert.equal(view(s).offer.price, 5);
-  assert.throws(() => action(s, 'p1', { type: 'buy', qty: 2000 }), /costs \$10,000/);
-  action(s, 'p1', { type: 'buy', qty: 1000 });
-  assert.equal(s.phase, 'play');
+  s.prices.QLN = 5;
+  assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 100 }), /market card/);
+  const [market, hustle] = give(s, a, { kind: 'market' }, { kind: 'hustle' });
+  action(s, 'p1', { type: 'play', card: market.id });
+  assert.equal(view(s).marketOpen, true);
+  assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 2000 }), /costs \$10,000/);
+  action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 1000 });
   assert.equal(a.cash, 5720 - 5000);
   s.prices.QLN = 25;
   assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: -2000 }), /You have 1000 QLN/);
   action(s, 'p1', { type: 'trade', sym: 'QLN', qty: -400 });
   assert.equal(a.cash, 720 + 10000);
   assert.equal(a.stocks.QLN.qty, 600);
+  assert.throws(() => action(s, 'p1', { type: 'play', card: hustle.id }), /made your play/); // the market was the play
   a.hand = [];
   action(s, 'p1', { type: 'end' });
+  assert.equal(view(s).marketOpen, false); // closed again on the next turn
   turn(s, bob(s), [{ kind: 'split', sym: 'QLN', ratio: 2 }, OPP]);
   assert.equal(a.stocks.QLN.qty, 1200);
+});
+
+test('prices move a step at the start of every turn, within their range', () => {
+  const s = fresh();
+  turn(s, ann(s), quiet);
+  s.prices.QLN = 30;
+  s.prices.GFG = 10;
+  const rnd = Math.random;
+  Math.random = () => 0.5; // up a step
+  try {
+    action(s, 'p1', { type: 'end' });
+  } finally {
+    Math.random = rnd;
+  }
+  assert.equal(s.prices.QLN, 30); // already at the top
+  assert.equal(s.prices.GFG, 15);
+  assert.equal(s.prices.TDE, 20);
+  const t = view(s).prices.find((x) => x.sym === 'TDE');
+  assert.equal(t.move, 5);
 });
 
 test('balance transfer: credit cards cost nothing for three paydays, for a 3% fee', () => {

@@ -16,6 +16,12 @@
 // One draw and one play a turn (opportunity cards, shares as small deals, cards 3%), deal cash flow ×0.95, December 2026:
 //   cautious solo median 59 · balanced 57 · bold 56 · 4-player winner median 47, 10% of games see a bankruptcy ·
 //   wins cautious 21% / balanced 26% / bold 29% of seats
+// More opportunities (31 → 55 in the deck, so cash doesn't sit idle), deal cash flow ×0.8:
+//   cautious solo median 60 · balanced 57 · bold 56 · 4-player winner median 48 ·
+//   wins cautious 24% / balanced 25% / bold 25% of seats
+// Shares out of the small deals: prices move every turn, trading takes a market card. Deal cash flow ×0.65:
+//   cautious solo median 58 · balanced 56 · bold 56 · 4-player winner median 48 ·
+//   wins cautious 23% / balanced 25% / bold 28% of seats
 import { setup, action, bot, BOT_STYLES, START_AGE } from '../games/breakaway/game.js';
 
 const N = Number(process.argv[2]) || 1000;
