@@ -1,0 +1,191 @@
+/* Breakaway: a money-green table, cards like printed deal sheets */
+
+.ba-board, .ba-seat { --ba-green: #22c55e; --ba-gold: #fbbf24; --g-accent: var(--ba-green); }
+.ba-board { --g-board-font: clamp(13px, 1vw, 24px); }
+.ba-seat { --g-seat-pad: 40px; }
+.ba-board .small, .ba-seat .small { font-size: .85em; }
+.ba-board h3, .ba-seat h3, .ba-seat h4 { margin: 0 0 .5em; }
+
+.ba-token { display: inline-flex; align-items: center; justify-content: center; width: 1.6em; height: 1.6em; border-radius: 50%;
+  background: var(--c); color: #111; font-style: normal; font-weight: 900; font-size: .8em; border: 2px solid #fff; box-shadow: 0 2px 4px #0008; flex: none; }
+.ba-token.cur { animation: ba-bob 1s ease-in-out infinite; }
+@keyframes ba-bob { 50% { transform: translateY(-4px); } }
+.ba-logo { font-size: 2.6em; font-weight: 900; color: #bbf7d0; text-align: center; letter-spacing: -.02em; text-shadow: 0 3px 0 #052e16; }
+.ba-logo small { display: block; font-size: .32em; font-weight: 600; color: #86efac; letter-spacing: .05em; text-transform: uppercase; }
+
+/* Cards */
+.ba-card { width: min(100%, 24em); background: #fffdf5; color: #1f2937; border-radius: 12px; overflow: hidden; box-shadow: 0 10px 30px #0008;
+  animation: ba-deal .35s ease-out; --tone: #16a34a; }
+@keyframes ba-deal { from { transform: translateY(10px) rotate(-2deg); opacity: 0; } }
+.ba-card.big { --tone: #0f766e; }
+.ba-card.market { --tone: #0369a1; }
+.ba-card.market.good { --tone: #15803d; }
+.ba-card.market.bad, .ba-card.splurge { --tone: #be185d; }
+.ba-card header { background: var(--tone); color: #fff; font-weight: 800; font-size: .8em; text-transform: uppercase; letter-spacing: .08em; padding: .5em 1em; }
+.ba-card h2 { margin: .6em 1em .3em; font-size: 1.25em; }
+.ba-card p { margin: .4em 1em .8em; font-size: .9em; color: #4b5563; }
+.ba-card .ba-kv { margin: 0 1em; border-color: #e5e7eb; }
+.ba-card .ba-kv:last-of-type { margin-bottom: .6em; }
+.ba-price { margin: .1em 1em .3em; font-size: 2em; font-weight: 900; color: var(--tone); font-variant-numeric: tabular-nums; }
+.ba-price small { font-size: .45em; font-weight: 600; color: #6b7280; }
+.ba-sym { font-size: .7em; font-weight: 800; padding: 1px 6px; border-radius: 5px; background: #e5e7eb; color: #374151; vertical-align: middle; }
+
+.ba-kv { display: flex; align-items: baseline; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.ba-kv span { flex: 1; min-width: 0; }
+.ba-kv.good b { color: #16a34a; }
+.ba-seat .ba-kv.good b { color: var(--good); }
+.ba-kv.bad b, b.bad { color: var(--bad); }
+.ba-kv.strong b { font-size: 1.1em; }
+.ba-kv.total { font-weight: 800; border-top-width: 2px; }
+
+/* Dice */
+.ba-dice { display: flex; gap: .5em; }
+.ba-die { width: 2.4em; height: 2.4em; border-radius: .45em; background: #fffdf7; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  padding: .3em; box-shadow: 0 3px 0 #0006; }
+.ba-die i { border-radius: 50%; margin: 15%; }
+.ba-die i.on { background: #1f2937; }
+.ba-dice.rolling .ba-die { animation: ba-roll .5s ease-out; }
+@keyframes ba-roll { from { transform: rotate(-200deg) scale(.6); } }
+
+/* Players */
+.ba-players { list-style: none; margin: 0; padding: 0; }
+.ba-players li { padding: 8px; border-radius: 10px; border: 1px solid transparent; }
+.ba-players li + li { margin-top: 4px; }
+.ba-players li.cur { border-color: var(--c); background: color-mix(in srgb, var(--c) 10%, transparent); }
+.ba-players li.out { opacity: .5; }
+.ba-players li.free { background: #22c55e18; }
+.ba-cash { font-weight: 800; color: var(--good); font-variant-numeric: tabular-nums; }
+.ba-bar { height: 8px; border-radius: 99px; background: var(--bg); overflow: hidden; margin: 6px 0 3px; }
+.ba-bar i { display: block; height: 100%; background: linear-gradient(90deg, #16a34a, #4ade80); border-radius: 99px; transition: width .5s; }
+.ba-bar.big { height: 14px; }
+.ba-tag { font-size: .75em; font-weight: 800; padding: 1px 7px; border-radius: 99px; }
+.ba-tag.free { background: var(--good); color: #052e16; }
+.ba-tag.out { background: var(--bad); color: #fff; }
+
+.ba-log { list-style: none; margin: 0; padding: 0; font-size: .85em; max-height: 18em; overflow: auto; }
+.ba-log li { padding: 3px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+.ba-log li:first-child { color: var(--text); }
+.ba-status { display: flex; gap: 12px; align-items: center; font-size: 1.1em; line-height: 1.5; }
+.ba-status.mine { border-color: var(--ba-green); }
+
+.ba-board .g-hero { align-items: flex-start; margin-bottom: 16px; }
+.ba-final { list-style: none; margin: .6em 0 .4em; padding: 0; max-width: 32em; }
+.ba-final li { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.ba-final li.win b { color: var(--ba-green); }
+.ba-final .rank { width: 1.4em; color: var(--muted); }
+
+/* Board layout: sized for a TV */
+.ba-layout { display: grid; gap: 16px; }
+@media (min-width: 900px) { .ba-layout { grid-template-columns: minmax(0, 1fr) 24em; align-items: start; } }
+.ba-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ba-side { display: flex; flex-direction: column; gap: 12px; }
+.ba-skip { font-size: .85em; }
+
+/* Seat: phone-first */
+.ba-me { border-color: var(--c); }
+.ba-me .ba-token { width: 2.2em; height: 2.2em; font-size: 1em; }
+.ba-me .ba-bar { margin-top: 10px; }
+.ba-wait { text-align: center; padding: 10px; font-size: .95em; }
+.ba-cashbox { text-align: right; }
+.ba-cashbox small { display: block; color: var(--muted); font-size: .75em; }
+.ba-cashbox b { font-size: 1.6em; color: var(--good); font-variant-numeric: tabular-nums; }
+.ba-controls { border-color: var(--ba-green); }
+.ba-controls > * + * { margin-top: 10px; }
+.ba-controls p { margin: 0; }
+.ba-seat button.wide { width: 100%; }
+.ba-choose { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ba-choose button { display: flex; flex-direction: column; gap: 4px; text-align: left; }
+.ba-choose small { font-size: .75rem; font-weight: 500; opacity: .85; }
+.ba-stepper { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ba-stepper b { min-width: 3.5em; text-align: center; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.ba-stepper button { padding: 6px 10px; font-size: .9rem; }
+.ba-link { background: none; border: 0; color: var(--accent); padding: 2px 4px; text-decoration: underline; font-size: .9em; }
+.ba-offer { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.ba-statement > h4:first-child { margin-top: 0; }
+.ba-statement h4 { margin: 14px 0 4px; color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; }
+.ba-cols { display: grid; }
+.ba-statement .ba-kv { font-size: .92em; }
+.ba-statement .ba-kv .ba-link { font-size: .8em; }
+.ba-payday { display: flex; justify-content: space-between; align-items: baseline; margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+  background: #fbbf2418; border: 1px solid #fbbf2455; font-weight: 800; }
+.ba-payday b { font-size: 1.3em; color: var(--ba-gold); }
+.ba-statement .ba-kv small { font-weight: 400; }
+.ba-bankrow { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); align-items: center; }
+.ba-bank { margin-top: 8px; }
+.ba-bank > * + * { margin-top: 8px; }
+.ba-splurge button { display: flex; flex-direction: column; gap: 2px; }
+.ba-splurge small { font-size: .75rem; font-weight: 500; opacity: .85; }
+
+/* Status symbols */
+.ba-symbols { list-style: none; margin: 0 0 6px; padding: 0; }
+.ba-symbols li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.ba-symbols .ic { font-size: 1.6em; width: 1.4em; text-align: center; }
+.ba-symbols .num { text-align: right; font-variant-numeric: tabular-nums; }
+.ba-tag.worn { background: #78350f; color: #fde68a; }
+.ba-symbol { margin: .2em 1em 0; font-size: 1.3em; font-weight: 800; }
+.ba-repay { padding: 8px 0 10px; }
+.ba-repay > * + * { margin-top: 8px; }
+.ba-repay p { margin: 0; }
+.ba-repay .ba-stepper { flex-wrap: nowrap; justify-content: center; }
+.ba-repay .ba-stepper button { padding: 6px 8px; }
+.ba-discipline { margin: 0 1em .8em; padding: .4em .6em; border-radius: 8px; font-size: .85em; }
+.ba-discipline.won { background: #dcfce7; color: #166534; }
+.ba-discipline.lost { background: #fee2e2; color: #991b1b; }
+.ba-reserve { margin-top: 6px; }
+
+.ba-bets { display: grid; gap: 8px; margin: 8px 0; }
+.ba-bets button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
+.ba-bets small { opacity: 0.75; font-weight: normal; }
+
+/* The table: the deal row, what's happening, the ticker */
+.ba-table { padding: .8em; border-radius: var(--radius); background: radial-gradient(circle at 50% 30%, #14532d, #052e16 80%); border: 1px solid #166534;
+  box-shadow: inset 0 0 50px #0009; }
+.ba-table h3 { color: #bbf7d0; }
+.ba-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .7em; }
+.ba-deal { background: #fffdf5; color: #1f2937; border-radius: 10px; overflow: hidden; box-shadow: 0 6px 18px #0007; animation: ba-deal .35s ease-out;
+  display: flex; flex-direction: column; --tone: #16a34a; }
+.ba-deal.biz { --tone: #0f766e; }
+.ba-deal header { display: flex; justify-content: space-between; align-items: center; gap: .4em; background: var(--tone); color: #fff; font-weight: 800;
+  font-size: .75em; text-transform: uppercase; letter-spacing: .06em; padding: .4em .7em; }
+.ba-leads { font-size: 1.35em; letter-spacing: 0; }
+.ba-deal h4 { margin: .5em .7em .3em; font-size: 1em; line-height: 1.2; min-height: 2.4em; }
+.ba-deal .ba-kv { margin: 0 .7em; border-color: #e5e7eb; font-size: .9em; }
+.ba-deal .ba-kv.good b { color: #16a34a; }
+.ba-dealfoot { margin: auto .7em .5em; padding-top: .3em; font-size: .75em; color: #6b7280; }
+.ba-now { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) minmax(0, 18em); align-items: start; }
+.ba-happening { display: flex; flex-direction: column; align-items: center; gap: .6em; min-height: 14em; padding: .6em; border-radius: var(--radius);
+  background: radial-gradient(circle at 50% 40%, #14532d, #052e16 85%); border: 1px solid #166534; }
+.ba-drawn { display: flex; flex-wrap: wrap; gap: .4em; align-items: center; color: #bbf7d0; font-size: .9em; }
+.ba-drawn .muted { color: #86efac; }
+.ba-chip { padding: .15em .6em; border-radius: 99px; background: #fffdf5; color: #1f2937; font-weight: 700; font-size: .9em; }
+.ba-chip.keep { background: #1e3a8a; color: #dbeafe; }
+.ba-card.life { --tone: #b45309; }
+.ba-card.deal { --tone: #16a34a; }
+.ba-ticker { list-style: none; margin: 0 0 6px; padding: 0; }
+.ba-ticker li { display: grid; grid-template-columns: 3.4em 4.6em 1fr; gap: 6px; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.ba-ticker .price { font-weight: 800; text-align: right; }
+.ba-ticker li.low .price { color: var(--good); }
+.ba-ticker li.high .price { color: var(--ba-gold); }
+.ba-handsize { font-size: .85em; color: var(--muted); margin-right: 8px; }
+@media (max-width: 1100px) { .ba-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ba-now { grid-template-columns: 1fr; } }
+
+/* Phone: the hand, deals, stocks */
+.ba-hand { list-style: none; margin: 0; padding: 0; }
+.ba-handcard { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); border-left: 4px solid var(--hc, #64748b); }
+.ba-handcard + .ba-handcard { margin-top: 6px; }
+.ba-handcard > * + * { margin-top: 6px; }
+.ba-handcard.lead.prop { --hc: #16a34a; }
+.ba-handcard.lead.biz { --hc: #0f766e; }
+.ba-handcard.lead.any { --hc: #fbbf24; }
+.ba-handcard.sell { --hc: #0369a1; }
+.ba-handcard.casino { --hc: #be185d; }
+.ba-handcard.tip { --hc: #7c3aed; }
+.ba-handcard.hustle, .ba-handcard.negotiate, .ba-handcard.charity { --hc: #a16207; }
+.ba-handcard .ba-offer { padding: 6px 0 0; }
+.ba-neg { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.ba-stocks { display: flex; flex-wrap: wrap; gap: 6px; }
+.ba-stockbtn { padding: 6px 10px; font-size: .9rem; }
+.ba-stockbtn.on { outline: 2px solid var(--ba-green); }
+.ba-stockbtn small { font-weight: 400; opacity: .8; }
+.ba-controls > h3 { margin-top: 14px; }
+.ba-controls > h3:first-child { margin-top: 0; }

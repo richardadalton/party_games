@@ -1,0 +1,89 @@
+/* Word Spy (shared layout, header, banner and controls bar: /lib/game-ui.css) */
+.ws-board, .ws-seat { --ws: #8b5cf6; --ws-2: #c4b5fd; --g-accent: var(--ws-2); --g-side: minmax(240px, 26%); }
+.ws-seat { --g-seat-pad: 100px; }
+.ws-center { text-align: center; }
+.ws-emoji { font-size: 3em; line-height: 1; }
+
+/* Stage: the big middle panel */
+.ws-stage { text-align: center; display: flex; flex-direction: column; align-items: center; gap: .6em; padding: 1.6em 1.2em;
+  background: radial-gradient(ellipse at top, color-mix(in srgb, var(--ws) 28%, var(--panel)), var(--panel) 70%);
+  border-color: color-mix(in srgb, var(--ws) 50%, var(--line)); }
+.ws-stage h2 { margin: 0; }
+.ws-stage p { margin: 0; }
+.ws-stage.caught { background: radial-gradient(ellipse at top, #b91c1c55, var(--panel) 70%); border-color: #ef444488; }
+.ws-stage.escaped { background: radial-gradient(ellipse at top, color-mix(in srgb, var(--ws) 45%, var(--panel)), var(--panel) 70%); }
+.ws-turn { font-size: 1.8em; font-weight: 800; color: var(--ws-2); }
+.ws-word { font-size: 2.6em; font-weight: 900; letter-spacing: .02em; color: #fff; text-shadow: 0 0 24px var(--ws); line-height: 1.1; }
+
+/* Clue table */
+.ws-clues { width: 100%; max-width: 40em; border-collapse: separate; border-spacing: 0 6px; margin-top: .4em; table-layout: fixed; }
+.ws-clues th { text-align: left; font-weight: 700; padding: .45em .8em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 7em; }
+.ws-clues td { background: var(--panel-2); padding: .45em .8em; border-radius: 8px; font-size: 1.1em; }
+.ws-clues td.clue { font-weight: 700; color: #fff; }
+.ws-clues td.empty { background: #ffffff08; }
+.ws-clues td.said { color: var(--ws-2); }
+.ws-clues td.thinking { background: color-mix(in srgb, var(--ws) 35%, var(--panel-2)); color: var(--ws-2); font-style: italic; animation: ws-pulse 1.2s ease-in-out infinite; }
+.ws-clues tr.cur th { color: var(--ws-2); }
+.ws-clues tr td + td { border-left: 6px solid transparent; background-clip: padding-box; }
+@keyframes ws-pulse { 50% { opacity: .55; } }
+.ws-tag { font-size: .65rem; padding: 1px 6px; border-radius: 4px; font-weight: 800; vertical-align: middle; }
+.ws-tag.spy { background: #b91c1c; color: #fff; }
+
+/* Ready / voted chips */
+.ws-chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: .6em; }
+.ws-chip { padding: .35em .9em; border-radius: 99px; background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); }
+.ws-chip.done { background: color-mix(in srgb, var(--good) 22%, var(--panel-2)); border-color: var(--good); color: var(--text); }
+
+/* The Spy's guess */
+.ws-choices { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: 100%; max-width: 40em; margin-top: .4em; }
+.ws-choices > * { padding: .7em .5em; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); font-weight: 700; }
+.ws-choices.pick { grid-template-columns: repeat(2, 1fr); }
+.ws-choices.pick button { font-size: 1.05rem; }
+.ws-choices.pick button:hover { border-color: var(--ws); }
+
+/* Result */
+.ws-headline { display: flex; gap: 16px; align-items: center; text-align: left; margin: .4em 0; }
+.ws-tally { list-style: none; padding: 0; margin: 0; width: 100%; max-width: 40em; text-align: left; }
+.ws-tally li { display: grid; grid-template-columns: 8em 1fr 2em; gap: 4px 10px; align-items: center; padding: 5px 0; }
+.ws-tally .voters { grid-column: 2 / -1; }
+.ws-tally .bar { height: 12px; border-radius: 6px; background: var(--panel-2); overflow: hidden; }
+.ws-tally .bar i { display: block; height: 100%; background: var(--muted); }
+.ws-tally li.spy .bar i { background: var(--bad); }
+.ws-tally li.spy .nm { color: #fca5a5; font-weight: 700; }
+.ws-gain { margin-top: .6em; padding: .4em 1em; border-radius: 99px; background: var(--panel-2); color: var(--muted); }
+.ws-gain.yes { background: color-mix(in srgb, var(--good) 25%, var(--panel-2)); color: #fff; font-weight: 800; }
+
+/* Scores */
+.ws-scores { list-style: none; margin: 0; padding: 0; counter-reset: rank; }
+.ws-scores li { display: flex; gap: 10px; align-items: center; padding: 8px 4px; border-top: 1px solid var(--line); }
+.ws-scores li:first-child { border-top: 0; }
+.ws-scores li::before { counter-increment: rank; content: counter(rank); color: var(--muted); width: 1.2em; }
+.ws-scores b { font-size: 1.2em; min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
+.ws-scores .gain { color: var(--good); font-weight: 800; font-size: .9em; }
+.ws-scores li.win b { color: var(--accent); }
+
+/* Board */
+.ws-board .g-head { align-items: center; }
+.ws-cat { padding: .25em .9em; border-radius: 99px; background: var(--ws); color: #fff; font-weight: 800; }
+.ws-cat.secret { background: var(--panel-2); color: var(--muted); border: 1px dashed var(--line); font-weight: 600; }
+
+/* Seat */
+.ws-seat .ws-word { font-size: 2.3rem; }
+.ws-seat .ws-clues { font-size: .9rem; }
+.ws-card { width: 100%; min-height: 11em; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5em;
+  padding: 1.2em; border-radius: 18px; text-align: center; font-weight: 400; }
+.ws-card.back { border: 2px dashed color-mix(in srgb, var(--ws) 60%, var(--line));
+  background: repeating-linear-gradient(45deg, #1f1840, #1f1840 12px, #241d4a 12px, #241d4a 24px); }
+.ws-card.back b { font-size: 1.15rem; }
+.ws-card.front { border: 2px solid var(--ws); background: radial-gradient(ellipse at top, color-mix(in srgb, var(--ws) 40%, var(--panel)), var(--panel)); animation: ws-flip .35s ease-out; }
+.ws-card.front.spy { border-color: #ef4444; background: radial-gradient(ellipse at top, #7f1d1d, var(--panel)); }
+.ws-card .hide { margin-top: .3em; }
+.ws-role { font-size: 1.8rem; font-weight: 900; color: #fecaca; }
+.ws-card-cat { color: var(--ws-2); font-size: 1.05rem; }
+@keyframes ws-flip { from { transform: rotateY(90deg); } to { transform: none; } }
+.ws-wait { text-align: center; }
+.ws-votes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.ws-votes button { padding: 14px 10px; font-size: 1.05rem; }
+.ws-votes button.on { background: var(--bad); border-color: var(--bad); color: #fff; }
+.ws-big { font-size: 2.4rem; font-weight: 800; color: var(--accent); }
+.ws-seat .g-controls input { font-size: 1.15rem; padding: 12px; }

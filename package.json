@@ -1,0 +1,30 @@
+{
+  "name": "games-hub",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A hub for multiplayer party/board games played on a shared screen, personal devices, or both.",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node --test",
+    "covers": "node scripts/gen-covers.mjs",
+    "lint": "eslint ."
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/richardadalton/party_games.git"
+  }
+}

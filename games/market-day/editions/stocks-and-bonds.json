@@ -1,0 +1,690 @@
+{
+  "title": "Stocks And Bonds",
+  "tagline": "Exciting Stock Market Game For All Ages",
+  "currency": "$",
+  "startingCash": 5000,
+  "years": 10,
+  "lotSize": 10,
+  "dice": {
+    "count": 2,
+    "sides": 6
+  },
+  "market": {
+    "decide": "cards",
+    "reshuffle": "whenEmpty",
+    "conditions": {
+      "bull": {
+        "label": "Bull Market",
+        "tone": "good"
+      },
+      "bear": {
+        "label": "Bear Market",
+        "tone": "bad"
+      }
+    },
+    "cards": [
+      {
+        "condition": "bull",
+        "headline": "Three For One Stock Split",
+        "effects": {
+          "UAC": 10
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "General market rise over the last two months.",
+        "effects": {
+          "GTH": 8,
+          "MPI": 5,
+          "PIO": 5,
+          "UAC": 7
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "Buying wave raises the market.",
+        "effects": {
+          "PWR": 4,
+          "PIO": 3
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "National firm leases Company's largest office building.",
+        "effects": {
+          "MPI": 5
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "Commission grants permission to construct a new nuclear generating plant of great capacity and efficiency.",
+        "effects": {
+          "PWR": 5
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "Company lands ten-year contract with large industrial equipment corporation.",
+        "effects": {
+          "TCT": 15
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "Company announces new metal forming process which it claims will revolutionise all metal-working industries covered by US and foreign patents.",
+        "effects": {
+          "GTH": 10
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "Experimental nuclear power station proves more economical than anticipated. Three electrical power companies announce plans to build large scale nuclear power plants.",
+        "effects": {
+          "URE": 10
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "Corporation releases high profit and sales financial report and announces plans to invest an additional  $2 million on special research projects in the next year.",
+        "effects": {
+          "GTH": 8
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "President announces expansion plans to increase productive capacity 30%.",
+        "effects": {
+          "UAC": 15
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "Major Coal company announces reduced coal prices to electrical power utilities.",
+        "effects": {
+          "PWR": 5
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "Company prospectors find huge, new high-grade ore deposits.",
+        "effects": {
+          "URE": 10
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "Influx of personnel of new company in nearby town creates a severe housing shortage.",
+        "effects": {
+          "SHB": 5
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "United Auto announces new advanced-design auto entry in the mini-car field.",
+        "effects": {
+          "UAC": 10
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "War scare promotes mixed activity on Wall Street",
+        "effects": {
+          "PIO": -8,
+          "SYK": 8,
+          "URE": 5
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "Large petroleum corporation offers to buy all assets for cash. Offer is well above book value. Directors approve and will submit recommendation to stockholders.",
+        "effects": {
+          "SYK": 17
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "Corporation unexpectedly relinquishes its monopoly on it's major product after a lengthy anti-trust suit.",
+        "effects": {
+          "GTH": -10
+        }
+      },
+      {
+        "condition": "bull",
+        "headline": "Intensive advertising campaign gains company three major long-term contracts.",
+        "effects": {
+          "TCT": 10
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "Competitor invents a new economical automatic transmission.",
+        "effects": {
+          "UAC": -5
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "Company movies to a new excellent location.",
+        "effects": {
+          "TCT": 5
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "Large terminal destroyed by fire; insufficient insurance on building due to Company's delayed move to new location.",
+        "effects": {
+          "TCT": -25
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "Company's Annual Report shows net earnings off during fourth quarter.",
+        "effects": {
+          "MPI": -5
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "Public Utility Commisssion rejects Company's request for rate hike.",
+        "effects": {
+          "PWR": -14
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "Urban renewal Program delayed  by indecision of City Planning Commission.",
+        "effects": {
+          "MPI": -10
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "Government suddenly announces it will no longer support ore prices, since it has large stockpiles.",
+        "effects": {
+          "URE": -25
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "Extra year-end dividend of $2 per share announced by the Board of Directors.",
+        "effects": {
+          "GTH": 10
+        },
+        "dividends": {
+          "GTH": 2
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "City Council considers the Company's choicest property for large industrial fair.",
+        "effects": {
+          "MPI": 10
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "Foreign car rage hits the buying public. Big cars in slow demand.",
+        "effects": {
+          "UAC": -15
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "Internal Revenua depletion allowance reduced 50%",
+        "effects": {
+          "SYK": -15
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "Two founders and major stockholders of the Corporation disagree on policy. One sells out his entire stockholdings.",
+        "effects": {
+          "GTH": -8
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "Strikers halt production in all eight United Auto plants as UAW and Company Official fail to reach agreement on labor contract.",
+        "effects": {
+          "UAC": -15
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "Community steadily deteriorates. The management is forced to lower rental rates to attract tenants.",
+        "effects": {
+          "SHB": -5
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "President, Vice-President, and Chief Council of Growth Corporation of America reach retirement age.",
+        "effects": {
+          "GTH": -10
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "Surge of profit-taking drops stock market.",
+        "effects": {
+          "UAC": -7,
+          "GTH": -8,
+          "MPI": -5
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "Land rights litigation holds up progress.",
+        "effects": {
+          "SYK": -10
+        }
+      },
+      {
+        "condition": "bear",
+        "headline": "President hospitalised in sanitorium for an indefinite period.",
+        "effects": {
+          "TCT": -5
+        }
+      }
+    ]
+  },
+  "priceRoll": "shared",
+  "split": null,
+  "bust": null,
+  "securities": [
+    {
+      "id": "CCB",
+      "name": "Central City Municipal Bonds",
+      "sector": "Bonds",
+      "kind": "bond",
+      "colour": "#fafafa",
+      "startPrice": 100,
+      "dividend": {
+        "pct": 5
+      },
+      "moves": {
+        "bull": {
+          "2": 0,
+          "3": 0,
+          "4": 0,
+          "5": 0,
+          "6": 0,
+          "7": 0,
+          "8": 0,
+          "9": 0,
+          "10": 0,
+          "11": 0,
+          "12": 0
+        },
+        "bear": {
+          "2": 0,
+          "3": 0,
+          "4": 0,
+          "5": 0,
+          "6": 0,
+          "7": 0,
+          "8": 0,
+          "9": 0,
+          "10": 0,
+          "11": 0,
+          "12": 0
+        }
+      }
+    },
+    {
+      "id": "GTH",
+      "name": "Growth Corporation Of America",
+      "sector": "Technology",
+      "kind": "stock",
+      "colour": "#868386",
+      "startPrice": 100,
+      "dividend": {
+        "pct": 1
+      },
+      "moves": {
+        "bull": {
+          "2": -2,
+          "3": 26,
+          "4": 18,
+          "5": 23,
+          "6": 20,
+          "7": 17,
+          "8": 19,
+          "9": 11,
+          "10": 13,
+          "11": 14,
+          "12": 24
+        },
+        "bear": {
+          "2": 12,
+          "3": 7,
+          "4": 9,
+          "5": 7,
+          "6": 8,
+          "7": 6,
+          "8": 5,
+          "9": -2,
+          "10": 11,
+          "11": -5,
+          "12": -8
+        }
+      }
+    },
+    {
+      "id": "MPI",
+      "name": "Metro Properties Inc.",
+      "sector": "Real Estate",
+      "kind": "stock",
+      "colour": "#ee9af4",
+      "startPrice": 100,
+      "dividend": {
+        "pct": 0
+      },
+      "moves": {
+        "bull": {
+          "2": -10,
+          "3": 16,
+          "4": 23,
+          "5": 28,
+          "6": 15,
+          "7": 21,
+          "8": 24,
+          "9": 18,
+          "10": 31,
+          "11": -8,
+          "12": 24
+        },
+        "bear": {
+          "2": 14,
+          "3": -6,
+          "4": 10,
+          "5": 8,
+          "6": 6,
+          "7": 4,
+          "8": 7,
+          "9": 6,
+          "10": 11,
+          "11": 13,
+          "12": -10
+        }
+      }
+    },
+    {
+      "id": "PIO",
+      "name": "Pioneer Mutual Fund",
+      "sector": "Finance",
+      "kind": "stock",
+      "colour": "#f0cf28",
+      "startPrice": 100,
+      "dividend": {
+        "pct": 4
+      },
+      "moves": {
+        "bull": {
+          "2": -7,
+          "3": 25,
+          "4": 11,
+          "5": -2,
+          "6": 15,
+          "7": 13,
+          "8": 17,
+          "9": 14,
+          "10": 1,
+          "11": 19,
+          "12": 23
+        },
+        "bear": {
+          "2": 13,
+          "3": 10,
+          "4": 7,
+          "5": 5,
+          "6": 4,
+          "7": 3,
+          "8": -1,
+          "9": -3,
+          "10": -5,
+          "11": -8,
+          "12": -10
+        }
+      }
+    },
+    {
+      "id": "SHB",
+      "name": "Shady Brooks Development",
+      "sector": "Real Estate",
+      "kind": "stock",
+      "colour": "#56ae6c",
+      "startPrice": 100,
+      "dividend": {
+        "pct": 7
+      },
+      "moves": {
+        "bull": {
+          "2": -9,
+          "3": 8,
+          "4": 12,
+          "5": 11,
+          "6": 7,
+          "7": -2,
+          "8": 9,
+          "9": 11,
+          "10": 14,
+          "11": -1,
+          "12": 20
+        },
+        "bear": {
+          "2": 10,
+          "3": -10,
+          "4": -5,
+          "5": -6,
+          "6": -4,
+          "7": 3,
+          "8": -3,
+          "9": -8,
+          "10": -7,
+          "11": 6,
+          "12": -15
+        }
+      }
+    },
+    {
+      "id": "SYK",
+      "name": "Stryker Drilling Company",
+      "sector": "Mining",
+      "kind": "stock",
+      "colour": "#f0db8f",
+      "startPrice": 100,
+      "dividend": {
+        "pct": 0
+      },
+      "moves": {
+        "bull": {
+          "2": -2,
+          "3": -14,
+          "4": 46,
+          "5": 56,
+          "6": -20,
+          "7": 37,
+          "8": -5,
+          "9": 67,
+          "10": -11,
+          "11": -9,
+          "12": 51
+        },
+        "bear": {
+          "2": 10,
+          "3": 30,
+          "4": -20,
+          "5": -40,
+          "6": 40,
+          "7": -15,
+          "8": 45,
+          "9": -20,
+          "10": 30,
+          "11": 25,
+          "12": -20
+        }
+      }
+    },
+    {
+      "id": "TCT",
+      "name": "Tri-City Transport Company",
+      "sector": "Transportation",
+      "kind": "stock",
+      "colour": "#e68341",
+      "startPrice": 100,
+      "dividend": {
+        "pct": 0
+      },
+      "moves": {
+        "bull": {
+          "2": -9,
+          "3": 21,
+          "4": 18,
+          "5": 19,
+          "6": 15,
+          "7": 23,
+          "8": 26,
+          "9": 15,
+          "10": 18,
+          "11": 25,
+          "12": 27
+        },
+        "bear": {
+          "2": 20,
+          "3": 6,
+          "4": 12,
+          "5": 3,
+          "6": 8,
+          "7": 5,
+          "8": 6,
+          "9": 7,
+          "10": 10,
+          "11": 4,
+          "12": -20
+        }
+      }
+    },
+    {
+      "id": "UAC",
+      "name": "United Auto Company",
+      "sector": "Transportation",
+      "kind": "stock",
+      "colour": "#ddae88",
+      "startPrice": 100,
+      "dividend": {
+        "pct": 2
+      },
+      "moves": {
+        "bull": {
+          "2": -7,
+          "3": 14,
+          "4": -5,
+          "5": 30,
+          "6": 13,
+          "7": 23,
+          "8": 13,
+          "9": 22,
+          "10": 18,
+          "11": -10,
+          "12": 38
+        },
+        "bear": {
+          "2": 21,
+          "3": -19,
+          "4": 21,
+          "5": 16,
+          "6": 4,
+          "7": 8,
+          "8": -10,
+          "9": 10,
+          "10": -11,
+          "11": 18,
+          "12": -23
+        }
+      }
+    },
+    {
+      "id": "URE",
+      "name": "Uranium Enterprises Inc",
+      "sector": "Mining",
+      "kind": "stock",
+      "colour": "#d4d7a7",
+      "startPrice": 100,
+      "dividend": {
+        "pct": 6
+      },
+      "moves": {
+        "bull": {
+          "2": -16,
+          "3": -4,
+          "4": 34,
+          "5": 29,
+          "6": -10,
+          "7": 19,
+          "8": -7,
+          "9": 18,
+          "10": -14,
+          "11": 13,
+          "12": 33
+        },
+        "bear": {
+          "2": 25,
+          "3": 22,
+          "4": 18,
+          "5": -14,
+          "6": -12,
+          "7": -8,
+          "8": 10,
+          "9": 14,
+          "10": -18,
+          "11": -22,
+          "12": -25
+        }
+      }
+    },
+    {
+      "id": "PWR",
+      "name": "Valley Power And Light",
+      "sector": "Utilities",
+      "kind": "stock",
+      "colour": "#4d79b3",
+      "startPrice": 100,
+      "dividend": {
+        "pct": 3
+      },
+      "moves": {
+        "bull": {
+          "2": -4,
+          "3": 17,
+          "4": 15,
+          "5": 14,
+          "6": 12,
+          "7": 14,
+          "8": 15,
+          "9": 13,
+          "10": 10,
+          "11": 19,
+          "12": 18
+        },
+        "bear": {
+          "2": 8,
+          "3": -2,
+          "4": 7,
+          "5": 4,
+          "6": 3,
+          "7": 5,
+          "8": 4,
+          "9": 6,
+          "10": -4,
+          "11": -4,
+          "12": -7
+        }
+      }
+    }
+  ],
+  "news": {
+    "enabled": false,
+    "cards": []
+  }
+}

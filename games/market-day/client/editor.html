@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Market Day · Edition editor</title>
+  <link rel="stylesheet" href="/lib/hub.css?v=__BUILD__">
+  <link rel="stylesheet" href="/games/market-day/client/style.css?v=__BUILD__">
+  <link rel="stylesheet" href="/games/market-day/client/editor.css?v=__BUILD__">
+</head>
+<body>
+  <header class="ed-top">
+    <a href="/" class="muted">← Hub</a>
+    <h1>Market Day editions</h1>
+    <select id="edition-select" aria-label="Edition"></select>
+    <span class="grow"></span>
+    <span id="status" class="muted"></span>
+    <button id="btn-new" title="Start a new edition from a copy of this one">New copy</button>
+    <button id="btn-saveas">Save as…</button>
+    <button id="btn-save" class="primary">Save</button>
+    <button id="btn-delete" title="Delete this edition">Delete</button>
+  </header>
+  <form id="saveas" class="ed-saveas panel row" hidden>
+    <label for="saveas-name">Save as a new edition named</label>
+    <input id="saveas-name" placeholder="e.g. family" pattern="[A-Za-z0-9_-]+" required>
+    <span class="muted small">letters, numbers, - and _ (this is the file name)</span>
+    <button class="primary">Save</button>
+    <button type="button" id="saveas-cancel">Cancel</button>
+  </form>
+  <div class="ed-main">
+    <nav class="ed-tabs" id="tabs"></nav>
+    <main id="pane" class="ed-pane"></main>
+    <aside class="ed-problems" id="problems"></aside>
+  </div>
+  <script type="module" src="/games/market-day/client/editor.js?v=__BUILD__"></script>
+</body>
+</html>

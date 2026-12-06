@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Games Hub</title>
+  <link rel="stylesheet" href="/lib/hub.css?v=__BUILD__">
+</head>
+<body>
+  <main class="wrap stack">
+    <header class="hero">
+      <h1>Games Hub</h1>
+      <p class="muted">Start a game on the TV, or join one from your phone.</p>
+    </header>
+
+    <section class="panel">
+      <h2>Join a game</h2>
+      <form id="join" class="row">
+        <input id="code" class="code grow" maxlength="4" placeholder="ROOM CODE" autocomplete="off" autocapitalize="characters" style="font-size:1.4rem;text-transform:uppercase">
+        <button class="primary big">Join</button>
+      </form>
+    </section>
+
+    <section class="stack">
+      <div class="row start-head">
+        <h2 class="grow">Start a new game</h2>
+        <div class="seg" role="group" aria-label="What is this device?">
+          <button type="button" data-mode="tv">📺 This is the TV</button>
+          <button type="button" data-mode="phone">📱 This is my phone</button>
+        </div>
+      </div>
+      <p id="modehint" class="muted mode-hint"></p>
+      <div id="games" class="games"></div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { getClientId, esc, toast } from '/lib/net.js';
+
+    document.getElementById('join').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const code = document.getElementById('code').value.trim().toUpperCase();
+      if (!/^[A-Z]{4}$/.test(code)) return toast('Room codes are 4 letters.');
+      const res = await fetch(`/api/rooms/${code}`);
+      if (!res.ok) return toast(`No room called ${code}.`);
+      location.href = `/room/${code}`;
+    });
+
+    // Is this device the shared screen (shows the board) or someone's own phone (plays a seat)?
+    // Same meaning for every game. Remembered per device; first guess comes from the screen type.
+    const HINTS = {
+      tv: 'The board shows here. Everyone joins on their phone with the room code.',
+      phone: "You'll play on this phone. Friends join with the room code.",
+    };
+    let mode = localStorage.getItem('hubMode')
+      || (matchMedia('(pointer: coarse) and (max-width: 760px)').matches ? 'phone' : 'tv');
+    function setMode(m) {
+      mode = m;
+      localStorage.setItem('hubMode', m);
+      document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === m));
+      document.getElementById('modehint').textContent = HINTS[m];
+    }
+    document.querySelector('.seg').addEventListener('click', (e) => {
+      const m = e.target.closest('[data-mode]')?.dataset.mode;
+      if (m) setMode(m);
+    });
+    setMode(mode);
+
+    const games = await (await fetch('/api/games')).json();
+    const list = document.getElementById('games');
+    list.innerHTML = games.map((g) => `
+      <article class="game-card" style="--c:${esc(g.color || '#f2b33d')}">
+        <button class="cover" data-game="${esc(g.id)}" title="${esc(g.description || '')}" aria-label="Start ${esc(g.name)}">
+          <img src="/games/${esc(g.id)}/client/cover.svg" alt="" onerror="this.remove()">
+          <span class="cover-fallback">${esc(g.name[0])}</span>
+        </button>
+        <div class="card-body">
+          <h3>${esc(g.name)}</h3>
+          <div class="muted tagline">${esc(g.tagline || '')}</div>
+          <div class="row card-foot">
+            <span class="pill">👥 ${g.minPlayers}–${g.maxPlayers}</span>${g.bots ? '<span class="pill" title="Computer players available">🤖</span>' : ''}
+            ${(g.links || []).map((l) => `<a class="icon-link" href="${esc(l.href)}" title="${esc(l.label)}" aria-label="${esc(l.label)}">${esc(l.icon || l.label)}</a>`).join('')}
+            <span class="grow"></span><button class="primary play" data-game="${esc(g.id)}">Play</button>
+          </div>
+        </div>
+      </article>`).join('');
+    list.addEventListener('click', async (e) => {
+      const id = e.target.closest('[data-game]')?.dataset.game;
+      if (!id) return;
+      const res = await fetch('/api/rooms', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ gameId: id, clientId: getClientId(), display: mode === 'tv' }),
+      });
+      const data = await res.json();
+      if (!res.ok) return toast(data.error);
+      location.href = `/room/${data.code}`;
+    });
+  </script>
+</body>
+</html>

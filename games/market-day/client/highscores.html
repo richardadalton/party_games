@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Market Day · High scores</title>
+  <link rel="stylesheet" href="/lib/hub.css?v=__BUILD__">
+  <link rel="stylesheet" href="/games/market-day/client/style.css?v=__BUILD__">
+  <style>
+    .hs-page { max-width: 640px; }
+    .hs-page .highscores td { padding: 10px 6px; font-size: 1.05rem; }
+    .hs-page .highscores td.when { font-size: .85rem; }
+    .hs-page .highscores td:nth-child(2) { width: 100%; }
+    .hs-page .highscores tr:first-child td { font-weight: 700; color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main class="wrap stack hs-page">
+    <a href="/" class="muted">← Hub</a>
+    <h1>🏅 High scores</h1>
+    <div class="row"><select id="edition" aria-label="Edition"></select><select id="variant" aria-label="Game length and starting cash" hidden></select></div>
+    <section class="panel" id="table"><p class="muted">Loading…</p></section>
+  </main>
+  <script type="module">
+    import { esc } from '/lib/net.js';
+    const api = (p) => fetch(`/games/market-day/api/${p}`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.statusText))));
+    const sel = document.getElementById('edition');
+    const box = document.getElementById('table');
+
+    const varSel = document.getElementById('variant');
+    const key = (e) => `${e.years}-${e.startCash}`;
+    let current = null; // { id, list, edition }
+
+    function renderTable() {
+      const { id, list, edition } = current;
+      const cur = edition?.currency ?? '$';
+      const money = (n) => `${esc(cur)}${Number(n).toLocaleString('en')}`;
+      const [years, cash] = varSel.value.split('-').map(Number);
+      const rows = list.filter((e) => e.years === years && e.startCash === cash).slice(0, 10);
+      history.replaceState(null, '', `?edition=${encodeURIComponent(id)}&years=${years}&cash=${cash}`);
+      box.innerHTML = rows.length
+        ? `<table class="highscores"><tbody>${rows
+            .map((e, i) => `<tr><td class="num">${i + 1}</td><td>${esc(e.name)}</td><td class="num">${money(e.worth)}</td><td class="muted when">${esc(e.date)}</td></tr>`)
+            .join('')}</tbody></table>`
+        : '<p class="muted">No scores yet for this edition. Finish a game to get on the board!</p>';
+    }
+
+    async function show(id, want) {
+      box.innerHTML = '<p class="muted">Loading…</p>';
+      const [list, ed] = await Promise.all([api(`highscores/${id}`), api(`editions/${id}`).catch(() => null)]);
+      const edition = ed?.edition;
+      const cur = edition?.currency ?? '$';
+      const def = { years: edition?.years, startCash: edition?.startingCash };
+      // Variants that have scores, plus the edition's default; default first, then by years and cash.
+      const variants = [def, ...list].filter((e, i, a) => e.years && a.findIndex((x) => key(x) === key(e)) === i);
+      variants.sort((a, b) => (key(b) === key(def)) - (key(a) === key(def)) || a.years - b.years || a.startCash - b.startCash);
+      varSel.innerHTML = variants
+        .map((e) => `<option value="${key(e)}">${e.years} years · ${esc(cur)}${e.startCash.toLocaleString('en')} start${key(e) === key(def) ? ' (standard)' : ''}</option>`)
+        .join('');
+      varSel.hidden = variants.length < 2;
+      varSel.value = want && variants.some((e) => key(e) === want) ? want : key(def);
+      if (!varSel.value && variants[0]) varSel.value = key(variants[0]);
+      current = { id, list, edition };
+      renderTable();
+    }
+
+    const editions = (await api('editions')).filter((e) => !e.errors?.length);
+    sel.innerHTML = editions.map((e) => `<option value="${esc(e.id)}">${esc(e.title)}${editions.filter((x) => x.title === e.title).length > 1 ? ` (${esc(e.id)})` : ''}</option>`).join('');
+    // Start on the edition/variant in the address, else the first edition that has any scores.
+    const q = new URLSearchParams(location.search);
+    let start = q.get('edition');
+    if (!editions.some((e) => e.id === start)) {
+      start = editions[0]?.id;
+      for (const e of editions) if ((await api(`highscores/${e.id}`)).length) { start = e.id; break; }
+    }
+    if (start) { sel.value = start; show(start, q.get('years') && `${q.get('years')}-${q.get('cash')}`); }
+    sel.onchange = () => show(sel.value);
+    varSel.onchange = renderTable;
+  </script>
+</body>
+</html>

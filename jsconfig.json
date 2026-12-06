@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "checkJs": false,
+    "strict": false
+  },
+  "exclude": ["node_modules", "data"]
+}

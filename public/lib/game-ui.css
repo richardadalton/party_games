@@ -1,0 +1,66 @@
+/* Shared pieces of the game screens (see game-ui.js). Loaded on every room page, before the game's own style.css.
+   A game sets its colour on its board and seat with --g-accent; without it they use the hub's accent. */
+
+.g-board, .g-seat { --g-tint: var(--g-accent, var(--accent)); }
+.g-small { font-size: .8rem; }
+.g-num { text-align: right; font-variant-numeric: tabular-nums; }
+.g-board h3, .g-seat h3 { margin: 0; }
+
+/* Board: sized for a TV across the room. A game can set --g-board-font, and --g-side for the side column. */
+.g-board { font-size: var(--g-board-font, clamp(14px, 1.2vw, 28px)); }
+.g-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 18px; margin: 4px 4px 14px; }
+.g-head h1 { flex: 1; font-size: 2em; margin: 0; color: var(--g-tint); }
+.g-head .round { font-size: 1.3em; }
+.g-grid { display: grid; gap: 16px; grid-template-columns: 1fr; }
+@media (min-width: 900px) { .g-grid { grid-template-columns: minmax(0, 1fr) var(--g-side, minmax(260px, 28%)); align-items: start; } }
+.g-final { max-width: 900px; margin: 0 auto; }
+
+/* The end-of-game banner */
+.g-hero { display: flex; align-items: center; gap: 22px; padding: 22px 28px; border-color: var(--g-tint);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--g-tint) 25%, transparent), var(--panel) 60%); }
+.g-hero .trophy { font-size: 3.6em; line-height: 1; }
+.g-hero .who { font-size: 1.8em; font-weight: 800; }
+.g-seat .g-hero { padding: 14px 16px; gap: 14px; }
+.g-seat .g-hero .trophy { font-size: 2.6em; }
+.g-seat .g-hero .who { font-size: 1.4em; }
+
+/* Seat: phone-first. --g-seat-pad leaves room for the controls bar. */
+.g-seat { max-width: 560px; margin: 0 auto; padding-bottom: var(--g-seat-pad, 96px); }
+.g-seat > * + * { margin-top: 12px; }
+.g-seat h2 { margin: 0; }
+
+/* The seat's controls, fixed to the bottom of the phone screen (beside the board on a wide screen) */
+.g-controls {
+  position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; align-items: center;
+  padding: 12px max(12px, env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom));
+  background: #0f1420ee; border-top: 1px solid var(--line); backdrop-filter: blur(6px); z-index: 30;
+}
+.g-controls:empty { display: none; }
+@media (min-width: 1100px) { .layout.both .g-controls { left: auto; width: 444px; } }
+
+/* Play again / Back to hub: side by side on the board, sharing the width on a phone */
+.g-vote { display: flex; flex-direction: column; gap: 10px; }
+.g-tally { font-weight: 600; }
+.g-end { display: flex; gap: 12px; flex-wrap: wrap; }
+:is(.g-seat, .g-controls) .g-vote { flex: 1; }
+:is(.g-seat, .g-controls) .g-end > * { flex: 1; }
+
+/* A computer player's "thinking…" */
+.g-thinking i { animation: g-blink 1.2s infinite; font-style: normal; }
+.g-thinking i:nth-child(2) { animation-delay: .2s; }
+.g-thinking i:nth-child(3) { animation-delay: .4s; }
+@keyframes g-blink { 0%, 100% { opacity: .2; } 50% { opacity: 1; } }
+
+/* Dice. .rolling tumbles them in; set --d (0, 1, 2 …) on a die to stagger it. */
+.g-die { width: 3.6em; height: 3.6em; background: #fbfbf7; border-radius: .6em; padding: .45em; flex: none;
+  display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+  box-shadow: 0 4px 0 #bbb, 0 6px 12px #0006; transition: opacity .2s, transform .15s, box-shadow .15s; }
+.g-die i { border-radius: 50%; margin: 12%; }
+.g-die i.on { background: #1a1a1a; }
+.g-die.blank { background: #ffffff18; box-shadow: none; border: 2px dashed #ffffff30; }
+.g-die.rolling { animation: g-tumble .55s ease-out both; animation-delay: calc(var(--d, 0) * 60ms); }
+@keyframes g-tumble {
+  0% { transform: translate(-50px, -30px) rotate(-260deg) scale(.7); opacity: 0; }
+  60% { transform: translate(5px, 4px) rotate(20deg); opacity: 1; }
+  100% { transform: none; }
+}

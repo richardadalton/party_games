@@ -1,0 +1,1592 @@
+// @ts-check
+// Breakaway: a personal-finance card game. Everyone starts in a job with a salary, bills and debts. Collect cards, buy
+// deals, and build passive income (rent, business profits, dividends) until it pays more than all your monthly
+// expenses. Then you're free of the job: you've broken away.
+//
+// Each round is a year. On your turn:
+//   1. Payday: collect your cash flow (income minus expenses); finance loans make a payment.
+//   2. Draw two cards. Life happens at once (splurges, a new baby, being laid off, market news and shocks); everything
+//      else goes into your hand, which only you can see.
+//   3. Play: buy deals from the row on the table, play cards from your hand, trade stocks, save, borrow, repay.
+//   4. End your turn holding no more than six cards. If nobody bought a deal this turn, the oldest one in the row goes.
+//
+// Deals: the row shows five. Each needs leads from your hand (🏠 property or 🏪 business, ⭐ hot tips count as either):
+// one for a small deal, two for a bigger one, three for the biggest, plus the down payment in cash.
+// Hand cards: leads; broker tips (buy shares in one stock at the ticker price); buyers (sell one matching asset at their price, mortgage paid off from the sale); casino chips
+// (one bet; then everyone else may place one bet too, and the odds favour the house); charity (give 10% of your income:
+// for three turns draw three cards and put one back); negotiate (25% off a deal's down payment); side hustle (cash now).
+// Splurges are sized to your lifestyle (income). Cash saved buys a roll to resist: half a month of expenses 5+, a month
+// 4+, two months 3+. Pay up, or finance the big ones; what you can't cover in cash goes on the credit cards. Some
+// splurges are status symbols: see SYMBOLS.
+// Savings: any time, put cash in the savings fund in $1,000s: each pays $20 a month of passive income, safely, and
+// comes back out at $1,000. When you're short, savings are cashed in before borrowing or the cards.
+//
+// Money: you may borrow from the bank in $1,000s at a variable rate (7% a month to start; market news moves it), as long
+// as your payday stays at $0 or more, and repay in $1,000s. You may pay down any debt to cut its monthly payment. If
+// you must pay and can't, the bank lends you what it can; if that's not enough, your property and businesses go to the
+// bank at half their down payment. If even that isn't enough, you're bankrupt: you lose everything (but your hand) and
+// start again in a new job.
+//
+// You break away the moment your passive income is more than your total expenses.
+
+import { assertTurn, pick, readOptions, rollDice, rollDie, shuffle } from '../../server/kit.js';
+import { count, money } from '../../public/lib/format.js';
+
+/** @type {import('../../server/contract.js').Meta} */
+export const meta = {
+  id: 'breakaway',
+  hidden: true, // off the home page while the card rules are reworked
+  color: '#22c55e',
+  name: 'Breakaway',
+  tagline: 'Make your money work until you don’t have to.',
+  description:
+    'A personal-finance card game. Start in a job with a salary, bills and debts. Collect leads to buy rentals and businesses, hold buyers until the price is right, and dodge the splurges. Break away when your passive income beats your expenses. Play with friends, computer players, or both.',
+  minPlayers: 1,
+  maxPlayers: 6,
+  options: [
+    {
+      key: 'rounds',
+      label: 'Time limit',
+      default: 0,
+      choices: [
+        { value: 0, label: 'None' },
+        { value: 15, label: 'Stop at 40: closest to retiring wins' },
+        { value: 25, label: 'Stop at 50: closest to retiring wins' },
+        { value: 40, label: 'Stop at 65: closest to retiring wins' },
+      ],
+    },
+  ],
+};
+
+export const HAND_LIMIT = 6;
+export const DRAW = 2;
+export const ROW_SIZE = 5;
+export const START_HAND = 3;
+// Rounds are years of working life. Everyone starts at 25; the goal is to retire (break away) as young as possible.
+export const START_AGE = 25;
+export const ageAt = (round) => START_AGE + round - 1;
+
+// ---------- jobs ----------
+// Payments are monthly. Liabilities: home mortgage, car loan, credit cards, student loan.
+
+// Jobs are balanced on payday as a share of expenses (about 55–60%), which is what sets how long retiring takes.
+export const JOBS = [
+  { job: 'Barista', salary: 1900, tax: 290, other: 420, perChild: 110, savings: 700,
+    debts: { home: [32000, 310], car: [4000, 90], card: [2200, 70] } },
+  { job: 'Delivery driver', salary: 2500, tax: 420, other: 600, perChild: 140, savings: 500,
+    debts: { home: [38000, 380], car: [6500, 130], card: [2600, 80] } },
+  { job: 'Teacher', salary: 3400, tax: 590, other: 780, perChild: 180, savings: 400,
+    debts: { home: [52000, 520], car: [5000, 100], card: [3000, 90], student: [14000, 70] } },
+  { job: 'Electrician', salary: 4300, tax: 830, other: 930, perChild: 230, savings: 800,
+    debts: { home: [74000, 720], car: [9000, 170], card: [4000, 120] } },
+  { job: 'Nurse', salary: 4900, tax: 980, other: 930, perChild: 260, savings: 500,
+    debts: { home: [82000, 860], car: [8000, 160], card: [3500, 110], student: [16000, 120] } },
+  { job: 'Software engineer', salary: 7600, tax: 1810, other: 1060, perChild: 380, savings: 1000,
+    debts: { home: [142000, 1320], car: [15000, 300], card: [7000, 210], student: [30000, 200] } },
+  { job: 'Lawyer', salary: 9000, tax: 2240, other: 1100, perChild: 430, savings: 900,
+    debts: { home: [165000, 1540], car: [17000, 340], card: [9000, 260], student: [60000, 330] } },
+  { job: 'Surgeon', salary: 13200, tax: 3450, other: 1400, perChild: 650, savings: 1500,
+    debts: { home: [240000, 2230], car: [21000, 410], card: [10000, 300], student: [120000, 720] } },
+];
+const DEBT_NAMES = { home: 'Home mortgage', car: 'Car loan', card: 'Credit cards', student: 'Student loan' };
+
+// ---------- casino ----------
+// Every bet returns 5/6 of its stake on average: the house always wins in the end. But a long shot can change a life.
+// Stakes are in $100s, from cash in hand (borrow from the bank first if you must). Playing a casino chip places your
+// bet; then it's a night out: everyone else still working may place one bet too.
+export const BETS = {
+  evens: { name: 'Over 7', dice: 2, pays: 2, max: 5000, wins: (d) => d[0] + d[1] >= 8, odds: '5 in 12', text: 'Roll two dice: 8 or more doubles your stake.' },
+  boxcars: { name: 'Boxcars', dice: 2, pays: 30, max: 2000, wins: (d) => d[0] === 6 && d[1] === 6, odds: '1 in 36', text: 'Roll two dice: double six pays 30 times your stake.' },
+  jackpot: { name: 'Jackpot', dice: 3, pays: 90, max: 1000, wins: (d) => d[0] >= 5 && d.every((x) => x === d[0]), odds: '1 in 108', text: 'Roll three dice: three fives or three sixes pays 90 times your stake.' },
+};
+
+// ---------- stocks ----------
+// Prices sit on the ticker; market news moves them. On your turn, a broker tip card lets you buy one stock at the
+// ticker price (as many shares as you can pay for). Selling needs no card.
+export const STOCKS = {
+  QLN: { name: 'Quillon Tech', low: 5, high: 30, start: 15, prices: [5, 5, 10, 10, 15, 20, 25, 30] },
+  ORB: { name: 'Orbital Health', low: 5, high: 30, start: 15, prices: [5, 5, 10, 15, 20, 20, 25, 30] },
+  GFG: { name: 'Greenfield Grocers', low: 10, high: 20, start: 15, prices: [10, 10, 15, 15, 20, 20] },
+  TDE: { name: 'Tidewater Energy', low: 10, high: 25, start: 15, prices: [10, 10, 15, 20, 25] },
+  HIF: { name: 'Harbor Income Fund', dividend: 15, low: 1000, high: 1400, start: 1200, prices: [1000, 1000, 1200, 1400] }, // pays $15 a unit a month
+};
+
+// ---------- deals ----------
+
+// Tuning: scales the monthly cash flow of every property and business deal (the game's main pace setting).
+export const DEAL_CF_SCALE = Number(globalThis.process?.env?.BA_CF_SCALE) || 0.55;
+// Deal returns (a year's cash flow over the down payment) are pulled halfway towards a typical 88%, so the luck of the
+// draw decides less: no single card makes a career. Deals with no income (land, a startup) or a loss are left alone.
+const TYPICAL_RETURN = 0.88;
+export const RETURN_SPREAD = Number(globalThis.process?.env?.BA_SPREAD ?? 0.5);
+const tuneCf = (down, cf) => {
+  if (cf <= 0) return cf;
+  const ret = TYPICAL_RETURN + ((cf * 12) / down - TYPICAL_RETURN) * RETURN_SPREAD;
+  return Math.round((((down * ret) / 12) * DEAL_CF_SCALE) / 10) * 10;
+};
+// Which leads a deal needs: businesses take business leads, everything else property leads; more for bigger deals.
+export const leadType = (d) => (d.type === 'business' ? 'biz' : 'prop');
+export const leadsFor = (d) => (d.down <= 5000 ? 1 : d.down <= 20000 ? 2 : 3);
+const prop = (type, title, price, down, cf, extra = {}) => {
+  const d = { kind: 'deal', type, title, price, down, cf: tuneCf(down, cf), ...extra };
+  return { ...d, lead: leadType(d), leads: leadsFor(d) };
+};
+
+const DEALS = [
+  prop('house', '2-bed house, needs paint', 45000, 3000, 220, { text: 'The owner moved abroad and wants it gone.' }),
+  prop('house', '2-bed house near the college', 50000, 5000, 320, { text: 'Students rent by the room.' }),
+  prop('house', '3-bed house, foreclosure', 60000, 4000, 400, { text: 'The bank just wants it off the books.' }),
+  prop('house', '3-bed house in the suburbs', 70000, 5000, 250),
+  prop('house', '2-bed house on a busy road', 42000, 2000, 110),
+  prop('condo', '1-bed condo downtown', 35000, 3000, 180),
+  prop('condo', '2-bed condo with a view', 48000, 4000, 290),
+  prop('condo', 'Studio condo, retiring owner', 28000, 2000, 140),
+  prop('land', '10 acres of farmland', 5000, 5000, 0, { acres: 10, text: 'No income, but the town is growing this way.' }),
+  prop('business', 'Snack vending route', 4000, 4000, 250, { biz: 'vending', text: '12 machines in office lobbies.' }),
+  prop('business', 'Coffee cart at the station', 5000, 5000, 320, { biz: 'cart' }),
+  prop('business', 'A friend’s startup', 2000, 2000, 0, { biz: 'startup', text: 'A small stake. Pays nothing now. Maybe one day…' }),
+  prop('plex', 'Duplex, both sides rented', 80000, 8000, 430, { units: 2 }),
+  prop('plex', 'Duplex by the hospital', 90000, 10000, 580, { units: 2 }),
+  prop('plex', '4-plex, long-term tenants', 140000, 14000, 1080, { units: 4 }),
+  prop('plex', '4-plex, needs a new roof', 120000, 10000, 650, { units: 4 }),
+  prop('plex', '4-plex near the university', 160000, 20000, 1480, { units: 4 }),
+  prop('plex', '8-plex, well run', 250000, 30000, 2520, { units: 8 }),
+  prop('plex', '8-plex in a rough area', 220000, 22000, 1620, { units: 8 }),
+  prop('apartment', '16-unit apartment block', 500000, 60000, 5040, { units: 16 }),
+  prop('apartment', '24-unit apartment complex', 720000, 80000, 7200, { units: 24 }),
+  prop('house', '4-bed house with a granny flat', 120000, 12000, 760),
+  prop('house', 'Big house, owner desperate', 100000, 8000, 540),
+  prop('mall', 'Small strip mall, 6 shops', 220000, 40000, 2700),
+  prop('business', 'Laundromat', 120000, 25000, 2160, { biz: 'laundromat' }),
+  prop('business', 'Self-service car wash', 150000, 30000, 2880, { biz: 'carwash' }),
+  prop('business', 'Sandwich shop franchise', 100000, 20000, 1620, { biz: 'franchise' }),
+  prop('business', 'Self-storage units', 200000, 35000, 3600, { biz: 'storage' }),
+  prop('business', 'Bed & breakfast', 300000, 40000, -360, { biz: 'bnb', text: 'Charming. Loses money every month.' }),
+  prop('land', '40 acres on the edge of town', 30000, 30000, 0, { acres: 40 }),
+  prop('land', '20 acres by the new highway', 15000, 15000, 0, { acres: 20 }),
+  prop('plex', 'Duplex, owner moving away', 70000, 6000, 290, { units: 2 }),
+  prop('plex', '4-plex, sold as is', 110000, 8000, 540, { units: 4 }),
+  prop('business', 'Car wash, second site', 160000, 35000, 3240, { biz: 'carwash' }),
+  prop('business', 'Laundromat with dry cleaning', 140000, 28000, 2430, { biz: 'laundromat' }),
+  prop('business', 'Food truck', 9000, 9000, 700, { biz: 'cart', text: 'Lunchtime queues round the block.' }),
+  prop('business', 'Window-cleaning round', 3000, 3000, 210, { biz: 'vending' }),
+];
+
+// ---------- the deck ----------
+
+const many = (n, card) => Array.from({ length: n }, () => card);
+const sell = (target, title, price, extra = {}) => ({ kind: 'sell', target, title, price, ...extra });
+const perUnit = (target, title, unit) => ({ kind: 'sell', target, title, unit });
+// Houses and condos come in all sizes, so their buyers offer a share above (or below) what the owner paid for it.
+const relative = (target, title, pct, extra = {}) => ({ kind: 'sell', target, title, pct, ...extra });
+
+export const LEADS = {
+  prop: { icon: '🏠', name: 'Property lead' },
+  biz: { icon: '🏪', name: 'Business lead' },
+  any: { icon: '⭐', name: 'Hot tip' },
+};
+// Tuning: how many of each lead are in the deck.
+const LEAD_COUNTS = { prop: Number(globalThis.process?.env?.BA_PROP_LEADS) || 18, biz: Number(globalThis.process?.env?.BA_BIZ_LEADS) || 10, any: 3 };
+export const SPLURGE_CARDS = Number(globalThis.process?.env?.BA_SPLURGES) || 10;
+
+// Cards you keep in your hand.
+const KEEP = [
+  ...many(LEAD_COUNTS.prop, { kind: 'lead', lead: 'prop' }),
+  ...many(LEAD_COUNTS.biz, { kind: 'lead', lead: 'biz' }),
+  ...many(LEAD_COUNTS.any, { kind: 'lead', lead: 'any' }),
+  relative('house', 'A relocating doctor wants a house', 0.2, { text: 'Any house, cash offer.' }),
+  relative('house', 'Young family looking for a starter home', 0.1),
+  relative('house', 'Bidding war in the suburbs', 0.45),
+  relative('house', 'Buyer from out of town', 0.3),
+  relative('condo', 'Downtown condos in demand', 0.3),
+  relative('condo', 'Retiree looking for a condo', 0.1),
+  perUnit('plex', 'Investor buying small plexes', 35000),
+  perUnit('plex', 'Hot rental market: plexes wanted', 45000),
+  perUnit('plex', 'Lowball buyer for plexes', 25000),
+  perUnit('apartment', 'Pension fund buying apartment blocks', 40000),
+  perUnit('apartment', 'REIT buying apartments', 32000),
+  perUnit('land', 'Developer buying land by the acre', 1500),
+  perUnit('land', 'Highway approved: land prices soar', 2500),
+  sell('business', 'Chain wants a car wash', 320000, { biz: 'carwash' }),
+  sell('business', 'Laundromat buyer', 260000, { biz: 'laundromat' }),
+  sell('business', 'Franchisor buys back shops', 210000, { biz: 'franchise' }),
+  sell('business', 'Storage company expanding', 420000, { biz: 'storage' }),
+  sell('business', 'Hotel group wants a B&B', 360000, { biz: 'bnb' }),
+  sell('business', 'Vending company buying routes', 12000, { biz: 'vending' }),
+  sell('business', 'Street-food group buying carts', 25000, { biz: 'cart' }),
+  sell('business', 'Startup acquired!', 30000, { biz: 'startup', text: 'Your friend’s startup is bought by a tech giant.' }),
+  sell('mall', 'Retail investor wants a strip mall', 450000),
+  ...many(Number(globalThis.process?.env?.BA_TIPS) || 6, { kind: 'tip' }),
+  ...many(4, { kind: 'casino' }),
+  ...many(3, { kind: 'charity' }),
+  ...many(3, { kind: 'negotiate' }),
+  ...many(3, { kind: 'hustle' }),
+];
+
+// Cards that happen at once.
+const NOW = [
+  ...many(SPLURGE_CARDS, { kind: 'splurge' }),
+  ...['QLN', 'ORB', 'GFG', 'TDE', 'HIF'].flatMap((sym) => many(2, { kind: 'news', sym })),
+  { kind: 'split', sym: 'QLN', ratio: 2 }, { kind: 'split', sym: 'ORB', ratio: 2 }, { kind: 'split', sym: 'TDE', ratio: 2 },
+  { kind: 'split', sym: 'GFG', ratio: 0.5 },
+  { kind: 'boost', title: 'Rents rise across town', types: ['plex', 'apartment'], perUnit: 25, text: 'Every plex and apartment unit earns $25 more a month.' },
+  { kind: 'boost', title: 'Small-business boom', bizes: ['vending', 'cart', 'franchise', 'laundromat', 'carwash'], cf: 150, text: 'Every vending route, cart, sandwich shop, laundromat and car wash earns $150 more a month.' },
+  { kind: 'expense', title: 'Burst pipe in your rental', types: ['house', 'condo', 'plex', 'apartment'], amount: 1500, text: 'If you own rental property, pay $1,500.' },
+  { kind: 'expense', title: 'Tenant skips town owing rent', types: ['house', 'condo', 'plex', 'apartment'], amount: 900, text: 'If you own rental property, pay $900.' },
+  // Rates and shocks hit everyone exposed, not just the player who drew them.
+  { kind: 'rate', title: 'Interest rates rise', by: 0.03, text: 'The bank rate goes up 3 points: bank loans and mortgages cost more from now on.' },
+  { kind: 'rate', title: 'Interest rates rise', by: 0.03, text: 'The bank rate goes up 3 points: bank loans and mortgages cost more from now on.' },
+  { kind: 'rate', title: 'Inflation scare: rates jump', by: 0.05, text: 'The bank rate goes up 5 points: bank loans and mortgages cost more from now on.' },
+  { kind: 'rate', title: 'Interest rates fall', by: -0.03, text: 'The bank rate comes down 3 points: bank loans and mortgages get cheaper.' },
+  { kind: 'rate', title: 'Interest rates fall', by: -0.03, text: 'The bank rate comes down 3 points: bank loans and mortgages get cheaper.' },
+  { kind: 'shock', title: 'Tenants leave across town', types: ['house', 'condo', 'plex', 'apartment'], months: 6, text: 'Every rental stands empty: owners cover six months of its rent.' },
+  { kind: 'shock', title: 'Recession hits small businesses', types: ['business', 'mall'], months: 6, text: 'Every business owner covers six months of its profit.' },
+  ...many(3, { kind: 'baby' }),
+  ...many(2, { kind: 'laidoff' }),
+];
+
+export const DECK = [...KEEP, ...NOW];
+export const isKeeper = (c) => ['lead', 'sell', 'tip', 'casino', 'charity', 'negotiate', 'hustle'].includes(c.kind);
+export const NEGOTIATE_OFF = 0.25;
+export const hustlePay = (p) => Math.round(p.salary / 2 / 100) * 100;
+
+// Splurges grow with your lifestyle. Each has three versions, picked by your total monthly income (salary plus
+// passive) when it happens: under $3,000, under $8,000, and above. Getting richer, even passively, moves you up a tier.
+// [title, amount, { perChild, down (offers finance), text }]
+export const TIERS = [
+  { name: 'Getting by', below: 3000 },
+  { name: 'Comfortable', below: 8000 },
+  { name: 'High life', below: Infinity },
+];
+export const tierOf = (p) => TIERS.findIndex((t) => income(p) < t.below);
+const splurge = (...tiers) => ({ tiers: tiers.map(([title, amount, extra = {}]) => ({ title, amount, ...extra })) });
+const kidsOnly = 'Only if you have children.';
+
+const SPLURGES = [
+  splurge(['Steak dinner for two', 250], ['Tasting menu with friends', 600], ['Private chef for a dinner party', 2500]),
+  splurge(['Wireless earbuds', 300], ['New phone, top of the range', 1200], ['Home cinema room', 5000, { down: 1000 }]),
+  splurge(['A weekend away', 800], ['A week in the sun', 3000, { down: 500 }], ['Mediterranean cruise', 9000, { down: 1500 }]),
+  splurge(['New tyres', 900], ['Car repairs, out of warranty', 1500], ['Custom wheels for the sports car', 3000]),
+  splurge(['New trainers and a jacket', 350], ['Designer jacket', 800], ['A watch you saw in a magazine', 6000, { down: 1000 }]),
+  splurge(['Gym membership, paid up front', 450], ['Road bike', 2000, { down: 200 }], ['Personal trainer for a year', 3000]),
+  splurge(['New sofa', 1800, { down: 100 }], ['Kitchen makeover', 6000, { down: 600 }], ['Swimming pool', 15000, { down: 2000 }]),
+  splurge(['Second-hand guitar', 400], ['Golf clubs and a club membership', 2000], ['A sailboat', 15000, { down: 2000 }]),
+  splurge(['Wedding gift and a new outfit', 400], ['Destination wedding, as a guest', 1800], ['Your 40th: a party to remember', 4000]),
+  splurge(['Concert tickets', 250], ['Festival weekend, VIP', 900], ['Courtside seats for the season', 4000]),
+  splurge(['Online shopping spree', 700], ['Online shopping spree', 1200], ['Online shopping spree', 3500]),
+  splurge(['Big-screen TV', 1500, { down: 100 }], ['Jet ski', 8000, { down: 800 }], ['Luxury SUV', 20000, { down: 3000 }]),
+  splurge(['The dentist', 700], ['A crown at the dentist', 1200], ['Cosmetic veneers', 5000, { down: 1000 }]),
+  splurge(['Parking fines', 300], ['Speeding fine and a solicitor', 1000], ['New kitchen for the holiday cottage', 7000, { down: 1000 }]),
+  splurge(['Kid’s birthday party', 100, { perChild: 150 }], ['Kid’s birthday party', 300, { perChild: 500 }], ['Kid’s birthday party, magician and bouncy castle', 1000, { perChild: 2000 }]),
+  splurge(['School trip', 0, { perChild: 300, text: kidsOnly }], ['School ski trip', 0, { perChild: 1200, text: kidsOnly }], ['Private school fees, one term', 0, { perChild: 7000, text: kidsOnly }]),
+  splurge(['Braces for the kids', 0, { perChild: 1500, text: kidsOnly }], ['Invisible braces for the kids', 0, { perChild: 3500, text: kidsOnly }], ['A pony for the kids', 0, { perChild: 6000, text: kidsOnly }]),
+  { status: 'Keeping up with the neighbours', text: 'They’ve got one. Now you need one.' },
+  { status: 'Midlife crisis', text: 'You’ve earned it. Haven’t you?' },
+  { status: 'Your boss has one', text: 'It would look bad not to.' },
+  { status: 'Seen it on social media', text: 'Everyone seems to have one.' },
+  { status: 'School-gate rivalry', text: 'The other parents are watching.' },
+  { status: 'Treat yourself', text: 'You work hard. You deserve nice things.' },
+  { status: 'Class reunion coming up', text: 'You can’t turn up looking like you did at school.' },
+  { status: 'Salesman’s special offer', text: 'This week only. Apparently.' },
+];
+
+// ---------- status symbols ----------
+// There is one of each. A status splurge makes you buy one: someone else's if any symbol of your splurge tier or below
+// is owned by another player (you're their way out), otherwise a new one of your tier from the bank. You hold at most
+// one per tier; if you have one in every tier you can, you pay a month's upkeep showing them off instead. Used ones are
+// 20% cheaper each time they're sold, but upkeep is 25% higher. After RESALES resales it's worn out: the next buyer
+// gets a new one from the bank, the owner gets nothing, and that turn only they may pay a year of its upkeep to get rid
+// of it. Otherwise it's theirs for good.
+export const SYMBOLS = [
+  { key: 'motorbike', name: 'Motorbike', icon: '🏍️', tier: 0, price: 3000, upkeep: 80 },
+  { key: 'hatchback', name: 'Souped-up hatchback', icon: '🚗', tier: 0, price: 5000, upkeep: 120 },
+  { key: 'hottub', name: 'Hot tub and garden room', icon: '🛁', tier: 1, price: 8000, upkeep: 180 },
+  { key: 'sportscar', name: 'Sports car', icon: '🏎️', tier: 1, price: 15000, upkeep: 300 },
+  { key: 'yacht', name: 'Yacht', icon: '🛥️', tier: 2, price: 30000, upkeep: 500 },
+  { key: 'villa', name: 'Holiday villa', icon: '🏝️', tier: 2, price: 45000, upkeep: 700 },
+];
+export const RESALES = 2;
+const SCRAP_MONTHS = 12;
+const symbolInfo = (key) => SYMBOLS.find((y) => y.key === key);
+export const usedPrice = (key, sales) => Math.round((symbolInfo(key).price * 0.8 ** sales) / 100) * 100;
+export const usedUpkeep = (key, sales) => Math.round((symbolInfo(key).upkeep * 1.25 ** sales) / 10) * 10;
+
+// The card for a status splurge: which symbol, from whom, at what price.
+function statusCard(s, p, theme) {
+  const tier = tierOf(p);
+  const base = { kind: 'status', title: theme.status, text: theme.text, tier, tierName: TIERS[tier].name };
+  // Take someone else's first (the most expensive of those), else a new one (your tier if you can, picked at random).
+  const held = new Set(p.toys.filter((t) => !t.wreck).map((t) => symbolInfo(t.key).tier));
+  const free = SYMBOLS.filter((y) => y.tier <= tier && !held.has(y.tier));
+  const owned = free.filter((y) => s.symbols[y.key].owner).sort((x, z) => z.tier - x.tier || z.price - x.price);
+  const fresh = shuffle(free.filter((y) => !s.symbols[y.key].owner)).sort((x, z) => z.tier - x.tier);
+  const options = [...owned, ...fresh];
+  if (!options.length) {
+    const cost = p.toys.filter((t) => !t.wreck).reduce((t, x) => t + x.upkeep, 0);
+    return { ...base, showOff: true, cost };
+  }
+  const y = options[0];
+  const st = s.symbols[y.key];
+  const seller = st.owner && st.sales < RESALES ? st.owner : null;
+  const sales = seller ? st.sales + 1 : 0;
+  const cost = usedPrice(y.key, sales);
+  const down = Math.round(cost / 10 / 100) * 100;
+  return {
+    ...base,
+    symbol: y.key,
+    name: y.name,
+    icon: y.icon,
+    seller,
+    retires: st.owner && !seller ? st.owner : null, // worn out: the old owner keeps it unless they get rid of it
+    sales,
+    cost,
+    upkeep: usedUpkeep(y.key, sales),
+    finance: financeOffer(p, down, cost - down, `${y.name} loan`),
+  };
+}
+
+// The buyer has paid: hand the symbol over.
+function transferSymbol(s, p, c) {
+  if (c.seller) {
+    // Like a mortgage, any loan on it is paid off from the sale; if it's worth less than the loan, the seller tops up.
+    const seller = s.players.find((q) => q.id === c.seller);
+    const toy = seller.toys.find((t) => t.key === c.symbol && !t.wreck);
+    seller.toys = seller.toys.filter((t) => t !== toy);
+    const loan = seller.debts.find((d) => d.id === toy.loan);
+    seller.debts = seller.debts.filter((d) => d !== loan);
+    const net = c.cost - (loan?.balance || 0);
+    note(s, `${seller.name} sells the ${c.name.toLowerCase()} to ${p.name} for ${money(c.cost)}${loan ? `, clears the ${money(loan.balance)} loan on it` : ''} and is rid of its upkeep.`);
+    if (net >= 0) seller.cash += net;
+    else payOrCharge(s, seller, -net);
+  }
+  if (c.retires) {
+    const old = s.players.find((q) => q.id === c.retires);
+    const toy = old.toys.find((t) => t.key === c.symbol && !t.wreck);
+    toy.wreck = true;
+    s.scrap = { id: old.id, symbol: c.symbol, name: c.name, cost: toy.upkeep * SCRAP_MONTHS };
+    note(s, `${old.name}’s ${c.name.toLowerCase()} is worn out: nobody will buy it. ${old.name} can pay ${money(s.scrap.cost)} to get rid of it now, or keep paying ${money(toy.upkeep)} a month.`);
+  }
+  p.toys.push({ key: c.symbol, name: c.name, icon: c.icon, upkeep: c.upkeep, loan: c.loanId });
+  s.symbols[c.symbol] = { owner: p.id, sales: c.sales };
+}
+
+// A player leaving the game (bankrupt or broken away) takes their symbols with them; new ones go on sale.
+function dropSymbols(s, p) {
+  for (const t of p.toys) if (!t.wreck && s.symbols[t.key].owner === p.id) s.symbols[t.key] = { owner: null, sales: 0 };
+  p.toys = [];
+}
+
+const monthly = (balance, rate) => Math.max(10, Math.round((balance * rate) / 10) * 10);
+
+// Finance is a repayment loan: a low rate over a fixed term that grows with the loan, so most of each payment pays off
+// the balance and after the last one it's gone. Credit cards are the opposite: an interest-only minimum payment at a
+// much higher rate, which never ends until you repay the balance yourself.
+// The lender says no to finance if your debt payments, the new one included, would be more than half your income.
+export const FINANCE_TERMS = [
+  { upTo: 1000, term: 6 },
+  { upTo: 5000, term: 12 },
+  { upTo: 15000, term: 24 },
+  { upTo: 40000, term: 36 },
+  { upTo: Infinity, term: 60 },
+];
+export const DEBT_LIMIT = 0.5;
+export const FINANCE_RATE = 0.005; // a payday (about 6% a year)
+export const CARD_RATE = 0.02; // a month, interest only (about 24% a year)
+// The fixed payment that clears `balance` in `n` paydays at `rate`, rounded up to $10.
+export const annuity = (balance, rate, n) => Math.ceil((balance * rate) / (1 - (1 + rate) ** -n) / 10) * 10;
+// The bank rate is variable: market news moves it between RATE_MIN and RATE_MAX. Cheap money makes borrowing to buy
+// pay; when rates jump, everyone carrying a big bank loan is squeezed. (Finance loans and cards are fixed-rate.)
+export const BANK_RATE = Number(globalThis.process?.env?.BA_BANK_RATE) || 0.07; // where it starts, a payday
+export const RATE_MIN = 0.03;
+export const RATE_MAX = 0.15;
+const rateOf = (p) => p.bankRate ?? BANK_RATE;
+export const bankInterest = (loan, rate = BANK_RATE) => Math.round(loan * rate);
+export const debtPayments = (p) => sumOf(p.debts, (d) => d.payment) + bankInterest(p.loan, rateOf(p));
+function financeOffer(p, down, balance, name) {
+  const { term } = FINANCE_TERMS.find((t) => balance <= t.upTo);
+  const payment = annuity(balance, FINANCE_RATE, term);
+  const offer = { down, balance, payment, term, name };
+  const share = (debtPayments(p) + payment) / Math.max(1, income(p));
+  if (share > DEBT_LIMIT) offer.declined = `Your debt payments would be ${Math.round(share * 100)}% of your income. Lenders stop at ${DEBT_LIMIT * 100}%.`;
+  return offer;
+}
+
+// One payday's worth of finance loans: the payment covers the interest and the rest comes off the balance.
+function amortize(s, p) {
+  for (const d of [...p.debts]) {
+    if (!d.left) continue;
+    d.balance = Math.max(0, d.balance - (d.payment - Math.round(d.balance * d.rate)));
+    d.left -= 1;
+    if (d.left <= 0 || d.balance <= 0) {
+      p.debts = p.debts.filter((x) => x !== d);
+      note(s, `${p.name}’s ${d.name.toLowerCase()} is paid off: ${money(d.payment)} a month less.`);
+    }
+  }
+}
+function splurgeCard(theme, p) {
+  const tier = tierOf(p);
+  const v = theme.tiers[tier];
+  const c = { kind: 'splurge', title: v.title, amount: v.amount, perChild: v.perChild, text: v.text, tier, tierName: TIERS[tier].name };
+  c.cost = c.amount + (c.perChild || 0) * p.kids;
+  if (v.down != null) c.finance = financeOffer(p, v.down, c.cost - v.down, `${v.title} loan`);
+  return c;
+}
+
+// Discipline: cash in hand gives you a roll to resist a splurge. Half a month of expenses: 5+. A month: 4+. Two: 3+.
+export const DISCIPLINE = [
+  { months: 2, need: 3 },
+  { months: 1, need: 4 },
+  { months: 0.5, need: 5 },
+];
+export const disciplineNeed = (p) => DISCIPLINE.find((d) => p.cash >= d.months * expenses(p))?.need ?? null;
+
+// Short of cash, the savings fund is cashed in first (in $1,000s): it's what it's for.
+function drawFund(s, p, amount) {
+  if (p.cash >= amount || !p.fund) return;
+  const units = Math.min(p.fund, Math.ceil((amount - p.cash) / FUND_UNIT));
+  p.fund -= units;
+  p.cash += units * FUND_UNIT;
+  note(s, `${p.name} cashes in ${money(units * FUND_UNIT)} of savings.`);
+}
+
+// Splurges you can't cover in cash go on the credit cards: interest only on what you add, until you pay it off.
+function payOrCharge(s, p, amount) {
+  if (amount <= 0) return;
+  drawFund(s, p, amount);
+  const fromCash = Math.min(amount, Math.max(0, p.cash));
+  p.cash -= fromCash;
+  const short = amount - fromCash;
+  if (!short) return;
+  let card = p.debts.find((d) => d.id === 'card');
+  if (!card) p.debts.push((card = { id: 'card', name: 'Credit cards', balance: 0, payment: 0 }));
+  card.balance += short;
+  card.payment += monthly(short, CARD_RATE);
+  note(s, `${p.name} puts ${money(short)} on the credit cards (now ${money(card.balance)}, ${money(card.payment)} a month).`);
+}
+
+// ---------- money ----------
+
+const sumOf = (a, f) => a.reduce((t, x) => t + f(x), 0);
+// The savings fund: the slow, safe road. Put cash in (in $1,000s) whenever you like; each $1,000 pays a fixed income
+// that counts as passive income, and comes back out at $1,000 whenever you need it. No luck involved.
+export const FUND_UNIT = 1000;
+export const FUND_YIELD = Number(globalThis.process?.env?.BA_FUND_YIELD) || 20; // a month, per $1,000
+export const fundIncome = (p) => (p.fund || 0) * FUND_YIELD;
+export const passive = (p) => sumOf(p.assets, (a) => a.cf) + sumOf(Object.entries(p.stocks), ([sym, h]) => h.qty * (STOCKS[sym].dividend || 0)) + fundIncome(p);
+export const income = (p) => p.salary + passive(p);
+export const upkeep = (p) => sumOf(p.toys, (t) => t.upkeep);
+export const expenses = (p) => p.tax + p.other + p.kids * p.perChild + sumOf(p.debts, (d) => d.payment) + bankInterest(p.loan, rateOf(p)) + upkeep(p);
+export const payday = (p) => income(p) - expenses(p);
+const pctOf = (r) => `${Math.round(r * 100)}%`;
+const active = (p) => !p.out && !p.free;
+const article = (w) => (/^[aeiou]/i.test(w) ? 'an' : 'a');
+
+function note(s, text) {
+  s.log.push(text);
+  if (s.log.length > 80) s.log.shift();
+}
+
+// Decks are arrays of cards; the top is the end. An empty deck is reshuffled from the full set.
+const FULL = { deck: DECK, deals: DEALS, splurges: SPLURGES };
+function draw(s, deck) {
+  if (!s.decks[deck].length) s.decks[deck] = shuffle(FULL[deck].map((c) => structuredClone(c)));
+  const c = s.decks[deck].pop();
+  return deck === 'splurges' ? c : { ...c, id: ++s.seq };
+}
+
+// A debt's monthly payment once its balance is paid down: a finance loan keeps its term and the payment is worked out
+// again; anything else shrinks in proportion to the balance.
+export const paymentAfter = (d, balance) =>
+  balance <= 0 ? 0 : d.left ? annuity(balance, d.rate, d.left) : Math.max(10, Math.round((d.payment * balance) / d.balance / 10) * 10);
+
+// The most a player can borrow now: their payday must stay at $0 or more.
+export const maxLoan = (p) => Math.max(0, Math.floor(payday(p) / bankInterest(1000, rateOf(p))) * 1000);
+
+// Sell every property and business to the bank at half its down payment. Returns the cash raised.
+function liquidate(s, p) {
+  let raised = 0;
+  for (const a of p.assets) raised += Math.floor(a.down / 2);
+  if (p.assets.length) note(s, `${p.name} has to sell everything to the bank for ${money(raised)}.`);
+  p.assets = [];
+  p.cash += raised;
+  return raised;
+}
+
+// Pay `amount`. Short of cash, savings go first, then the bank lends what it can; then assets go at half their down
+// payment; then bankruptcy.
+function pay(s, p, amount) {
+  if (amount <= 0) return true;
+  drawFund(s, p, amount);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (p.cash >= amount) {
+      p.cash -= amount;
+      return true;
+    }
+    const need = Math.ceil((amount - p.cash) / 1000) * 1000;
+    if (need <= maxLoan(p)) {
+      p.loan += need;
+      p.cash += need;
+      note(s, `${p.name} borrows ${money(need)} from the bank.`);
+      p.cash -= amount;
+      return true;
+    }
+    if (attempt === 0) liquidate(s, p);
+  }
+  bankrupt(s, p);
+  return false;
+}
+
+// Bankrupt: everything goes (cash, property, shares, savings, status symbols, debts) and you start over in a new job,
+// a long way behind. You keep your children and your hand of cards.
+function bankrupt(s, p) {
+  if (s.scrap?.id === p.id) s.scrap = null;
+  dropSymbols(s, p);
+  p.assets = [];
+  p.stocks = {};
+  p.fund = 0;
+  p.charity = 0;
+  p.skip = 0;
+  p.restarts = (p.restarts || 0) + 1;
+  const j = pick(JOBS);
+  startJob(p, j);
+  note(s, `💥 ${p.name} goes bankrupt and loses everything. Fresh start as ${article(j.job)} ${j.job.toLowerCase()}, with ${money(p.cash)}.`);
+}
+
+// A job's salary, costs and debts, and their savings.
+function startJob(p, j) {
+  Object.assign(p, { job: j.job, salary: j.salary, tax: j.tax, other: j.other, perChild: j.perChild, loan: 0 });
+  p.debts = Object.entries(j.debts).map(([id, [balance, payment]]) => ({ id, name: DEBT_NAMES[id], balance, payment }));
+  p.cash = j.savings; // the first payday comes at the start of their first turn
+}
+
+// ---------- setup ----------
+
+export function setup(players, options = {}) {
+  const jobs = shuffle([...JOBS.keys()]);
+  const s = {
+    goal: options.goal === 'all' ? 'all' : 'first',
+    rounds: readOptions(meta.options, options).rounds,
+    round: 1,
+    players: players.map((pl, i) => {
+      const j = JOBS[jobs[i % jobs.length]];
+      const p = {
+        id: pl.id,
+        name: pl.name,
+        bot: !!pl.bot,
+        style: pl.bot ? pl.style || pick(BOT_STYLES) : null,
+        kids: 0,
+        restarts: 0, // times they've gone bankrupt and started over
+        fund: 0, // $1,000 units in the savings fund
+        bankRate: BANK_RATE, // a copy of the game's bank rate, so expenses() can see it
+        cash: 0,
+        hand: [],
+        assets: [],
+        stocks: {},
+        toys: [], // status symbols: { key, name, icon, upkeep, wreck? }
+        charity: 0, // turns left drawing three and putting one back
+        skip: 0,
+        free: null, // the order they broke away in (1, 2, …)
+        out: false,
+      };
+      startJob(p, j);
+      return p;
+    }),
+    turn: 0,
+    phase: 'draw', // draw → pick (charity) → splurge (a decision) → play → (next player) draw ; over
+    queue: [], // cards drawn this turn still to resolve
+    drawn: [], // this turn's draws, for the screen: { id, kind, public? }
+    card: null, // the last thing that happened (a splurge, market news, a sale)
+    casino: null, // a casino night in progress: { by, bets, pending }
+    scrap: null, // a worn-out status symbol its owner may pay to get rid of: { id, symbol, name, cost }
+    dice: null,
+    rollId: 0,
+    row: [],
+    boughtThisTurn: false, // a deal from the row (if not, the oldest deal goes at the end of the turn)
+    bought: [], // stocks bought this turn
+    decks: { deck: [], deals: [], splurges: [] },
+    prices: Object.fromEntries(Object.entries(STOCKS).map(([sym, st]) => [sym, st.start])),
+    symbols: Object.fromEntries(SYMBOLS.map((y) => [y.key, { owner: null, sales: 0 }])),
+    bankRate: BANK_RATE,
+    seq: 0,
+    freed: 0,
+    log: [],
+    winners: [],
+    endReason: null,
+  };
+  refillRow(s);
+  // Everyone starts with three cards to keep (anything else drawn goes back for later).
+  for (const p of s.players) {
+    const back = [];
+    while (p.hand.length < START_HAND) {
+      const c = draw(s, 'deck');
+      (isKeeper(c) ? p.hand : back).push(c);
+    }
+    s.decks.deck = shuffle([...s.decks.deck, ...back]);
+    note(s, `${p.name} is ${article(p.job)} ${p.job.toLowerCase()}: payday ${money(payday(p))}.`);
+  }
+  return s;
+}
+
+const current = (s) => s.players[s.turn];
+
+function refillRow(s) {
+  while (s.row.length < ROW_SIZE) s.row.push(draw(s, 'deals'));
+}
+
+// ---------- turns ----------
+
+// The start of every turn: a year passes. Returns false if it bankrupted them.
+function collectPayday(s, p) {
+  const pd = payday(p);
+  if (pd >= 0) {
+    p.cash += pd;
+    note(s, `${p.name} collects payday: ${money(pd)}.`);
+  } else {
+    note(s, `${p.name}'s payday is negative: pays ${money(-pd)}.`);
+    if (!pay(s, p, -pd)) return false;
+  }
+  amortize(s, p);
+  return true;
+}
+
+// Work through this turn's draws: keepers go to the hand, everything else happens now. Stops at a decision.
+function resolveQueue(s, p) {
+  while (s.queue.length) {
+    const c = s.queue.shift();
+    if (isKeeper(c)) {
+      p.hand.push(c);
+      continue;
+    }
+    if (happen(s, p, c)) return; // waiting for a decision
+    if (p.out) break;
+  }
+  s.phase = 'play';
+}
+
+// Something happens. Returns true if the player must decide (a splurge with finance, or a status symbol to buy).
+function happen(s, p, c) {
+  switch (c.kind) {
+    case 'splurge': {
+      const theme = draw(s, 'splurges');
+      /** @type {any} */ // a splurge or a status symbol: the fields used below depend on which
+      const sc = { ...(theme.status ? statusCard(s, p, theme) : splurgeCard(theme, p)), id: c.id };
+      s.card = sc;
+      const need = disciplineNeed(p);
+      if (need && (sc.cost || sc.kind === 'status')) {
+        const roll = rollDie();
+        sc.discipline = { need, roll, months: Math.floor((p.cash / expenses(p)) * 10) / 10 };
+        if (roll >= need) {
+          sc.resisted = true;
+          note(s, `${sc.title}: tempting, but ${p.name} has ${sc.discipline.months} months of expenses saved and the discipline to say no (rolled ${roll}, needed ${need}+).`);
+          return false;
+        }
+        note(s, `${p.name} tries to resist (rolled ${roll}, needed ${need}+), but gives in.`);
+      }
+      if (sc.showOff) {
+        note(s, `${sc.title}: ${p.name} already has every status symbol going, so pays a month’s upkeep showing them off (${money(sc.cost)}).`);
+        payOrCharge(s, p, sc.cost);
+        return false;
+      }
+      if (sc.kind === 'status') {
+        const from = sc.seller ? `${s.players.find((q) => q.id === sc.seller).name}’s, used, for ${money(sc.cost)}` : `a new one for ${money(sc.cost)}`;
+        note(s, `${sc.title}: ${p.name} has to buy the ${sc.name.toLowerCase()}: ${from} (upkeep ${money(sc.upkeep)} a month).`);
+        s.phase = 'splurge';
+        return true;
+      }
+      if (sc.finance) {
+        note(s, `Splurge: ${p.name} wants ${sc.title.toLowerCase()} (${money(sc.cost)}).`);
+        s.phase = 'splurge';
+        return true;
+      }
+      note(s, sc.cost ? `Splurge: ${sc.title}. ${p.name} pays ${money(sc.cost)}.` : `Splurge: ${sc.title}. ${p.name} has no children, so pays nothing.`);
+      payOrCharge(s, p, sc.cost);
+      return false;
+    }
+    case 'news': {
+      const st = STOCKS[c.sym];
+      const was = s.prices[c.sym];
+      const price = pick(st.prices);
+      s.prices[c.sym] = price;
+      s.card = { ...c, was, price };
+      note(s, `News: ${st.name} ${price > was ? 'rises' : price < was ? 'falls' : 'holds'} to ${money(price)}${price !== was ? ` (was ${money(was)})` : ''}.`);
+      return false;
+    }
+    case 'split':
+      s.card = c;
+      split(s, c);
+      return false;
+    case 'boost': {
+      s.card = c;
+      let n = 0;
+      for (const q of s.players) {
+        for (const a of q.assets) {
+          const hit = (c.types && c.types.includes(a.type)) || (c.bizes && c.bizes.includes(a.biz));
+          if (!hit) continue;
+          a.cf += c.perUnit ? c.perUnit * (a.units || 0) : c.cf;
+          n++;
+        }
+      }
+      note(s, `Market: ${c.title}. ${n ? `${n} asset${n > 1 ? 's' : ''} earn more.` : 'Nobody owns anything it affects.'}`);
+      return false;
+    }
+    case 'rate': {
+      s.card = c;
+      const was = s.bankRate;
+      s.bankRate = Math.round(Math.min(RATE_MAX, Math.max(RATE_MIN, was + c.by)) * 100) / 100;
+      for (const q of s.players) q.bankRate = s.bankRate;
+      note(s, s.bankRate === was ? `Market: ${c.title}, but the bank rate is already ${pctOf(was)}.` : `Market: ${c.title}. The bank rate is now ${pctOf(s.bankRate)} (was ${pctOf(was)}).`);
+      // Mortgages are variable too: every mortgaged asset's cash flow moves by 1/12 of the change on its mortgage.
+      const moved = s.bankRate - was;
+      if (moved) {
+        for (const q of s.players.filter(active)) {
+          const hit = q.assets.reduce((t, a) => t + Math.round((a.mortgage * moved) / 12 / 10) * 10, 0);
+          for (const a of q.assets) a.cf -= Math.round((a.mortgage * moved) / 12 / 10) * 10;
+          if (hit) note(s, `${q.name}’s mortgages ${hit > 0 ? 'cost' : 'save'} ${money(Math.abs(hit))} a month${hit > 0 ? ' more' : ''}.`);
+        }
+      }
+      return false;
+    }
+    case 'shock': {
+      s.card = c;
+      note(s, `Market: ${c.title}.`);
+      for (const q of s.players.filter(active)) {
+        const cost = shockCost(c, q);
+        if (!cost) continue;
+        note(s, `${q.name} pays ${money(cost)}.`);
+        pay(s, q, cost);
+      }
+      return false;
+    }
+    case 'expense':
+      s.card = c;
+      if (p.assets.some((a) => c.types.includes(a.type))) {
+        note(s, `${c.title}: ${p.name} pays ${money(c.amount)}.`);
+        pay(s, p, c.amount);
+      } else {
+        note(s, `${c.title}, but ${p.name} owns no rentals.`);
+      }
+      return false;
+    case 'baby':
+      s.card = c;
+      if (p.kids < 3) {
+        p.kids += 1;
+        note(s, `${p.name} has a new baby! Expenses go up ${money(p.perChild)} a month.`);
+      } else {
+        note(s, `Another baby? ${p.name} decides three is plenty.`);
+      }
+      return false;
+    case 'laidoff': {
+      // A month with no pay: your costs (no tax, with no salary), and what you can't cover goes on the cards.
+      s.card = c;
+      const e = expenses(p) - p.tax;
+      note(s, `${p.name} is laid off: pays a month of costs (${money(e)}) and misses their next turn, and its payday.`);
+      p.skip = 1;
+      payOrCharge(s, p, e);
+      return false;
+    }
+  }
+  return false;
+}
+
+// Moves play on to the next player who can take a turn (skipping players who are laid off, free or bankrupt).
+function nextTurn(s) {
+  s.card = null;
+  s.dice = null;
+  s.casino = null;
+  s.drawn = [];
+  s.queue = [];
+  s.boughtThisTurn = false;
+  s.bought = [];
+  if (checkOver(s)) return;
+  const n = s.players.length;
+  let i = s.turn;
+  for (let guard = 0; guard < n * 4; guard++) {
+    i = (i + 1) % n;
+    if (i === 0) {
+      s.round += 1;
+      if (s.rounds && s.round > s.rounds) return finish(s, 'time');
+    }
+    const p = s.players[i];
+    if (!active(p)) continue;
+    if (p.skip > 0) {
+      p.skip -= 1;
+      note(s, `${p.name} is out of work and misses a turn.`);
+      continue;
+    }
+    s.turn = i;
+    s.phase = 'draw';
+    return;
+  }
+  // Everyone left is laid off at once: the loop has used up their skips, so just carry on.
+  s.turn = s.players.findIndex(active);
+  s.phase = 'draw';
+}
+
+// Anyone whose passive income now beats their expenses breaks away.
+function checkFree(s) {
+  for (const p of s.players) {
+    if (p.out || p.free || passive(p) <= expenses(p)) continue;
+    s.freed += 1;
+    p.free = s.freed;
+    p.retiredAt = ageAt(s.round);
+    dropSymbols(s, p);
+    note(s, `🎉 ${p.name} retires at ${p.retiredAt}! Passive income ${money(passive(p))} beats expenses of ${money(expenses(p))}.`);
+  }
+}
+
+function checkOver(s) {
+  if (s.phase === 'over') return true;
+  const freed = s.players.filter((p) => p.free);
+  if (s.goal === 'first' && freed.length) return finish(s, 'free'), true;
+  if (!s.players.some(active)) return finish(s, freed.length ? 'free' : 'bankrupt'), true;
+  return false;
+}
+
+// Rank everyone: free players in the order they got free, then by how close they got, bankrupt players last.
+const progress = (p) => (p.out ? -1 : passive(p) / Math.max(1, expenses(p)));
+export function standings(s) {
+  return [...s.players].sort((a, b) => (a.free || 99) - (b.free || 99) || progress(b) - progress(a) || b.cash - a.cash);
+}
+
+function finish(s, reason) {
+  s.phase = 'over';
+  s.endReason = reason;
+  s.card = null;
+  s.casino = null;
+  const order = standings(s);
+  const best = order[0];
+  s.winners = best && !best.out ? [best.id] : [];
+  if (reason === 'time') note(s, `Time's up: everyone is ${ageAt(s.rounds)}.`);
+  if (s.winners.length) note(s, `${best.name} wins!`);
+}
+
+// ---------- assets and market ----------
+
+// What a market-wide shock costs one player.
+export function shockCost(c, q) {
+  return q.assets.filter((a) => c.types.includes(a.type) && a.cf > 0).reduce((t, a) => t + a.cf * c.months, 0);
+}
+
+// What a buyer card offers for one asset, or null if it isn't interested.
+export function offerFor(card, a) {
+  if (!card || card.kind !== 'sell' || card.target !== a.type) return null;
+  if (card.biz && card.biz !== a.biz) return null;
+  if (card.unit) return card.unit * (a.units || a.acres || a.qty || 1);
+  if (card.pct != null) return Math.round((a.price * (1 + card.pct)) / 1000) * 1000;
+  return card.price;
+}
+
+// Which lead cards from a hand would pay for a deal (specific leads first, then hot tips), or null if they can't.
+export function leadsToUse(hand, deal) {
+  const mine = hand.filter((c) => c.kind === 'lead' && c.lead === deal.lead);
+  const tips = hand.filter((c) => c.kind === 'lead' && c.lead === 'any');
+  const use = [...mine, ...tips].slice(0, deal.leads);
+  return use.length === deal.leads ? use : null;
+}
+export const dealDown = (deal, negotiate) => (negotiate ? Math.round((deal.down * (1 - NEGOTIATE_OFF)) / 100) * 100 : deal.down);
+
+const takeCard = (p, id) => {
+  const i = p.hand.findIndex((c) => c.id === Number(id));
+  if (i < 0) throw new Error('That card isn’t in your hand.');
+  return p.hand.splice(i, 1)[0];
+};
+
+function buyDeal(s, p, a) {
+  const deal = s.row.find((d) => d.id === Number(a.deal));
+  if (!deal) throw new Error('That deal has gone.');
+  const leads = leadsToUse(p.hand, deal);
+  if (!leads) throw new Error(`You need ${deal.leads} ${LEADS[deal.lead].name.toLowerCase()}${deal.leads > 1 ? 's' : ''} (hot tips count too).`);
+  const neg = a.negotiate ? p.hand.find((c) => c.kind === 'negotiate') : null;
+  if (a.negotiate && !neg) throw new Error('You have no Negotiate card.');
+  const down = dealDown(deal, !!neg);
+  if (down > p.cash) throw new Error(`The down payment is ${money(down)} and you have ${money(p.cash)}. Borrow first?`);
+  for (const c of [...leads, neg].filter(Boolean)) takeCard(p, c.id);
+  p.cash -= down;
+  s.row = s.row.filter((d) => d !== deal);
+  const { type, title, price, cf, units, acres, biz } = deal;
+  p.assets.push({ id: ++s.seq, type, title, price, down, mortgage: price - down, cf, units, acres, biz });
+  s.boughtThisTurn = true;
+  s.card = { kind: 'bought', title, by: p.id, down, cf, negotiated: !!neg };
+  note(s, `${p.name} buys ${title.toLowerCase()} for ${money(down)} down${neg ? ' (negotiated)' : ''}: ${cf >= 0 ? '+' : ''}${money(cf)} a month.`);
+  refillRow(s);
+}
+
+function sellToBuyer(s, p, a) {
+  const card = p.hand.find((c) => c.id === Number(a.card));
+  if (!card || card.kind !== 'sell') throw new Error('That buyer isn’t in your hand.');
+  const i = p.assets.findIndex((x) => x.id === Number(a.asset));
+  if (i < 0) throw new Error('You don’t own that.');
+  const asset = p.assets[i];
+  const offer = offerFor(card, asset);
+  if (offer == null) throw new Error('This buyer isn’t interested in that.');
+  takeCard(p, card.id);
+  p.assets.splice(i, 1);
+  const net = offer - asset.mortgage;
+  s.card = { ...card, sold: asset.title, offer, net, by: p.id };
+  note(s, `${card.title}: ${p.name} sells ${asset.title.toLowerCase()} for ${money(offer)}${asset.mortgage ? `, clears the ${money(asset.mortgage)} mortgage` : ''} and gets ${money(net)}.`);
+  if (net >= 0) p.cash += net;
+  else pay(s, p, -net);
+}
+
+function trade(s, p, a) {
+  const st = Object.hasOwn(STOCKS, a.sym) ? STOCKS[a.sym] : null;
+  if (!st) throw new Error('No such stock.');
+  const qty = Math.trunc(Number(a.qty));
+  if (!qty) throw new Error('How many shares?');
+  const price = s.prices[a.sym];
+  if (qty > 0) {
+    const cost = qty * price;
+    const tip = p.hand.find((c) => c.kind === 'tip');
+    if (!tip) throw new Error('Buying shares takes a broker tip card.');
+    if (cost > p.cash) throw new Error(`That costs ${money(cost)} and you have ${money(p.cash)}.`);
+    takeCard(p, tip.id);
+    p.cash -= cost;
+    s.bought.push(a.sym);
+    const h = (p.stocks[a.sym] ||= { qty: 0, paid: 0 });
+    h.qty += qty;
+    h.paid += cost;
+    note(s, `${p.name} buys ${count(qty)} ${a.sym} at ${money(price)}.`);
+  } else {
+    const h = p.stocks[a.sym];
+    const n = -qty;
+    if (!h || n > h.qty) throw new Error(`You have ${h?.qty || 0} ${a.sym}.`);
+    const avg = h.paid / h.qty;
+    h.qty -= n;
+    h.paid -= avg * n;
+    if (!h.qty) delete p.stocks[a.sym];
+    p.cash += n * price;
+    note(s, `${p.name} sells ${count(n)} ${a.sym} at ${money(price)} for ${money(n * price)}.`);
+  }
+}
+
+function split(s, c) {
+  for (const p of s.players) {
+    const h = p.stocks[c.sym];
+    if (!h) continue;
+    h.qty = Math.floor(h.qty * c.ratio);
+    if (!h.qty) delete p.stocks[c.sym];
+  }
+  note(s, c.ratio > 1 ? `${STOCKS[c.sym].name} splits 2 for 1: holders' shares double.` : `${STOCKS[c.sym].name} reverse-splits 1 for 2: holders' shares halve.`);
+}
+
+// Casino: play a chip and place your bet; then everyone else still working may place one bet.
+function playCasino(s, p, a) {
+  if (s.casino) throw new Error('One casino night a turn.');
+  const chip = p.hand.find((c) => c.id === Number(a.card) && c.kind === 'casino');
+  if (!chip) throw new Error('You have no casino chip.');
+  checkBet(p, a);
+  takeCard(p, chip.id);
+  s.casino = { by: p.id, bets: [], pending: [] };
+  note(s, `${p.name} plays a casino chip.`);
+  placeBet(s, p, a);
+  s.casino.pending = s.players.filter((q) => q !== p && active(q) && q.cash >= 100).map((q) => q.id);
+}
+
+function checkBet(p, a) {
+  const bet = Object.hasOwn(BETS, a.bet) ? BETS[a.bet] : null;
+  if (!bet) throw new Error('Pick a bet.');
+  const stake = Math.floor(Number(a.stake));
+  if (!(stake >= 100) || stake % 100) throw new Error('Bet in $100s.');
+  if (stake > bet.max) throw new Error(`The table limit for ${bet.name} is ${money(bet.max)}.`);
+  if (stake > p.cash) throw new Error(`You have ${money(p.cash)} in cash.`);
+  return { bet, stake };
+}
+
+function placeBet(s, p, a) {
+  const { bet, stake } = checkBet(p, a);
+  s.dice = rollDice(bet.dice);
+  s.rollId += 1;
+  const won = bet.wins(s.dice);
+  const back = won ? stake * bet.pays : 0;
+  p.cash += back - stake;
+  s.casino.bets.push({ id: p.id, name: p.name, bet: a.bet, stake, dice: s.dice, won, back });
+  note(s, won
+    ? `${bet.pays >= 30 ? '🎰 ' : ''}${p.name} bets ${money(stake)} on ${bet.name}, rolls ${s.dice.join('-')} and wins ${money(back)}!`
+    : `${p.name} bets ${money(stake)} on ${bet.name}, rolls ${s.dice.join('-')} and loses it.`);
+}
+
+function joinCasino(s, p, a) {
+  if (!s.casino || !s.casino.pending.includes(p.id)) throw new Error(s.casino?.bets.some((b) => b.id === p.id) ? 'You’ve had your bet.' : 'There’s no casino night to join.');
+  placeBet(s, p, a);
+  s.casino.pending = s.casino.pending.filter((id) => id !== p.id);
+}
+
+// The owner of a worn-out status symbol decides, on the turn it's replaced, whether to pay to get rid of it.
+function scrapDecision(s, p, a) {
+  const x = s.scrap;
+  if (x?.id !== p.id) throw new Error('You have nothing to get rid of right now.');
+  const toy = p.toys.find((t) => t.key === x.symbol && t.wreck);
+  if (a.keep) {
+    note(s, `${p.name} keeps the worn-out ${toy.name.toLowerCase()} (${money(toy.upkeep)} a month, for good).`);
+  } else {
+    if (x.cost > p.cash) throw new Error(`Getting rid of it costs ${money(x.cost)} and you have ${money(p.cash)}. Borrow first?`);
+    p.cash -= x.cost;
+    p.toys = p.toys.filter((t) => t !== toy);
+    note(s, `${p.name} pays ${money(x.cost)} to get rid of the worn-out ${toy.name.toLowerCase()}.`);
+  }
+  s.scrap = null;
+}
+
+// ---------- actions ----------
+
+// Money moves any player may make at any time (not just on their turn).
+function moneyAction(s, p, a) {
+  switch (a.type) {
+    case 'borrow': {
+      const amt = Math.floor(Number(a.amount));
+      if (!(amt > 0) || amt % 1000) throw new Error('Borrow in $1,000s.');
+      if (amt > maxLoan(p)) throw new Error(maxLoan(p) ? `The bank will lend you up to ${money(maxLoan(p))}.` : 'The bank won’t lend you more: your payday would go below zero.');
+      p.loan += amt;
+      p.cash += amt;
+      note(s, `${p.name} borrows ${money(amt)} (${money(bankInterest(amt, rateOf(p)))} a month at today’s rate).`);
+      return true;
+    }
+    case 'invest':
+    case 'withdraw': {
+      const amt = Math.floor(Number(a.amount));
+      if (!(amt > 0) || amt % FUND_UNIT) throw new Error('In $1,000s.');
+      const units = amt / FUND_UNIT;
+      if (a.type === 'invest') {
+        if (amt > p.cash) throw new Error('Not enough cash.');
+        p.cash -= amt;
+        p.fund = (p.fund || 0) + units;
+        note(s, `${p.name} puts ${money(amt)} in savings (+${money(units * FUND_YIELD)} a month).`);
+      } else {
+        if (units > (p.fund || 0)) throw new Error(`You have ${money((p.fund || 0) * FUND_UNIT)} saved.`);
+        p.fund -= units;
+        p.cash += amt;
+        note(s, `${p.name} takes ${money(amt)} out of savings.`);
+      }
+      return true;
+    }
+    case 'repay': {
+      const amt = Math.floor(Number(a.amount));
+      if (!(amt > 0) || amt % 1000) throw new Error('Repay in $1,000s.');
+      if (amt > p.loan) throw new Error(`You only owe the bank ${money(p.loan)}.`);
+      if (amt > p.cash) throw new Error('Not enough cash.');
+      p.loan -= amt;
+      p.cash -= amt;
+      note(s, `${p.name} repays ${money(amt)} of their bank loan.`);
+      return true;
+    }
+    case 'payoff': {
+      const i = p.debts.findIndex((d) => d.id === a.id);
+      if (i < 0) throw new Error('No such debt.');
+      const d = p.debts[i];
+      // A part payment, in $100s: the monthly payment shrinks in proportion to the balance.
+      if (a.amount != null && Number(a.amount) < d.balance) {
+        const amt = Math.floor(Number(a.amount));
+        if (!(amt > 0) || amt % 100) throw new Error('Repay in $100s.');
+        if (amt > p.cash) throw new Error('Not enough cash.');
+        const was = d.payment;
+        d.payment = paymentAfter(d, d.balance - amt);
+        d.balance -= amt;
+        p.cash -= amt;
+        note(s, `${p.name} pays ${money(amt)} off their ${d.name.toLowerCase()}, saving ${money(was - d.payment)} a month.`);
+        return true;
+      }
+      if (d.balance > p.cash) throw new Error(`Paying off ${d.name.toLowerCase()} takes ${money(d.balance)}.`);
+      p.cash -= d.balance;
+      p.debts.splice(i, 1);
+      note(s, `${p.name} pays off their ${d.name.toLowerCase()} (${money(d.balance)}), saving ${money(d.payment)} a month.`);
+      return true;
+    }
+  }
+  return false;
+}
+
+// Who the current player is waiting for before they can end their turn.
+const waitingFor = (s) => [
+  ...(s.casino?.pending || []).filter((id) => s.players.find((q) => q.id === id).cash >= 100),
+  ...(s.scrap ? [s.scrap.id] : []),
+];
+
+export function action(s, playerId, a = {}) {
+  if (s.phase === 'over') throw new Error('The game is over.');
+  const p = s.players.find((x) => x.id === playerId);
+  if (!p) throw new Error('You are not in this game.');
+  if (p.out) throw new Error('You are bankrupt.');
+
+  if (moneyAction(s, p, a)) return after(s);
+
+  // Things anyone may do on someone else's turn.
+  if (a.type === 'scrap') {
+    scrapDecision(s, p, a);
+    return after(s);
+  }
+  if (a.type === 'gamble' && p !== current(s)) {
+    joinCasino(s, p, a);
+    return after(s);
+  }
+  if (a.type === 'pass' && p !== current(s)) {
+    if (s.casino) s.casino.pending = s.casino.pending.filter((id) => id !== p.id);
+    return;
+  }
+
+  assertTurn(current(s), p.id);
+
+  switch (a.type) {
+    case 'draw': {
+      if (s.phase !== 'draw') throw new Error('You’ve already drawn.');
+      s.card = null;
+      if (!collectPayday(s, p)) {
+        s.phase = 'play';
+        break;
+      }
+      const n = DRAW + (p.charity > 0 ? 1 : 0);
+      s.queue = Array.from({ length: n }, () => draw(s, 'deck'));
+      s.drawn = s.queue.map((c) => ({ id: c.id, kind: c.kind, keep: isKeeper(c) }));
+      if (p.charity > 0) {
+        p.charity -= 1;
+        s.phase = 'pick';
+        note(s, `${p.name} draws ${n} cards and may put one back.`);
+        break;
+      }
+      note(s, `${p.name} draws ${n} cards.`);
+      resolveQueue(s, p);
+      break;
+    }
+    case 'putBack': {
+      if (s.phase !== 'pick') throw new Error('Nothing to put back.');
+      const i = s.queue.findIndex((c) => c.id === Number(a.card));
+      if (i < 0) throw new Error('Pick one of the cards you drew.');
+      const [c] = s.queue.splice(i, 1);
+      s.decks.deck.unshift(c); // to the bottom
+      s.drawn = s.drawn.filter((d) => d.id !== c.id);
+      note(s, `${p.name} puts one card back${isKeeper(c) ? '' : `: dodges ${c.kind === 'splurge' ? 'a splurge' : `the ${describe(c)}`}`}.`);
+      resolveQueue(s, p);
+      break;
+    }
+    case 'splurge': {
+      if (s.phase !== 'splurge') throw new Error('There’s no splurge to decide.');
+      const c = s.card;
+      const what = (c.kind === 'status' ? c.name : c.title).toLowerCase();
+      if (a.finance) {
+        if (!c.finance) throw new Error('That can’t be financed.');
+        const f = financeOffer(p, c.finance.down, c.finance.balance, c.finance.name); // check again: things may have changed
+        if (f.declined) throw new Error(`Finance declined. ${f.declined}`);
+        note(s, `${p.name} finances the ${what}: ${money(f.down)} down, then ${money(f.payment)} a month for ${f.term} paydays.`);
+        payOrCharge(s, p, f.down);
+        c.loanId = `f${++s.seq}`;
+        p.debts.push({ id: c.loanId, name: f.name, balance: f.balance, payment: f.payment, left: f.term, rate: FINANCE_RATE });
+      } else {
+        note(s, `${p.name} pays ${money(c.cost)} for the ${what}.`);
+        payOrCharge(s, p, c.cost);
+      }
+      if (c.kind === 'status') transferSymbol(s, p, c);
+      c.done = true;
+      resolveQueue(s, p);
+      break;
+    }
+    case 'buy':
+      needPlay(s);
+      buyDeal(s, p, a);
+      break;
+    case 'sell':
+      needPlay(s);
+      sellToBuyer(s, p, a);
+      break;
+    case 'trade':
+      needPlay(s);
+      trade(s, p, a);
+      break;
+    case 'gamble':
+      needPlay(s);
+      playCasino(s, p, a);
+      break;
+    case 'play': {
+      needPlay(s);
+      const c = p.hand.find((x) => x.id === Number(a.card));
+      if (!c) throw new Error('That card isn’t in your hand.');
+      if (c.kind === 'charity') {
+        const gift = Math.round(income(p) / 10);
+        if (gift > p.cash) throw new Error(`Giving takes ${money(gift)} and you have ${money(p.cash)}.`);
+        takeCard(p, c.id);
+        p.cash -= gift;
+        p.charity = 3;
+        note(s, `🤝 ${p.name} gives ${money(gift)} to charity: for three turns they draw an extra card and put one back.`);
+      } else if (c.kind === 'hustle') {
+        takeCard(p, c.id);
+        const pay = hustlePay(p);
+        p.cash += pay;
+        note(s, `${p.name} does a side hustle and makes ${money(pay)}.`);
+      } else {
+        throw new Error('That card is played another way.');
+      }
+      break;
+    }
+    case 'discard': {
+      if (!['play'].includes(s.phase)) throw new Error('Discard when you’re playing your turn.');
+      const c = takeCard(p, a.card);
+      note(s, `${p.name} discards ${isKeeper(c) && c.kind === 'lead' ? 'a lead' : 'a card'}.`);
+      break;
+    }
+    case 'end':
+      needPlay(s);
+      if (p.hand.length > HAND_LIMIT) throw new Error(`Discard down to ${HAND_LIMIT} cards first.`);
+      if (waitingFor(s).length) throw new Error(`Waiting for ${waitingFor(s).map((id) => s.players.find((q) => q.id === id).name).join(', ')}.`);
+      if (!s.boughtThisTurn && s.row.length) {
+        const gone = s.row.shift();
+        note(s, `Nobody bought, so the ${gone.title.toLowerCase()} goes off the market.`);
+        refillRow(s);
+      }
+      checkFree(s);
+      nextTurn(s);
+      return;
+    default:
+      throw new Error('Unknown move.');
+  }
+  return after(s);
+}
+
+function needPlay(s) {
+  if (s.phase === 'draw') throw new Error('Collect your payday and draw first.');
+  if (s.phase !== 'play') throw new Error('Deal with what you drew first.');
+}
+
+const describe = (c) =>
+  ({ news: 'market news', split: 'stock split', boost: 'boom', expense: 'repair bill', rate: 'rate change', shock: 'market shock', baby: 'new baby', laidoff: 'layoff' })[c.kind] || 'card';
+
+function after(s) {
+  checkFree(s);
+  if (current(s).out && s.phase !== 'over') nextTurn(s);
+  else checkOver(s);
+}
+
+// Host control: move a stalled game on by making a computer move for whoever is holding it up.
+export function hostAction(s, a) {
+  if (a.type !== 'skip' || s.phase === 'over') return;
+  const p = current(s);
+  if (s.casino) s.casino.pending = [];
+  if (s.scrap) scrapDecision(s, s.players.find((x) => x.id === s.scrap.id), { keep: true });
+  note(s, `(${p.name} was skipped.)`);
+  if (s.phase === 'draw') action(s, p.id, { type: 'draw' });
+  if (s.phase === 'pick') action(s, p.id, { type: 'putBack', card: s.queue[0].id });
+  if (s.phase === 'splurge') action(s, p.id, { type: 'splurge', finance: false });
+  while (p.hand.length > HAND_LIMIT) takeCard(p, p.hand[0].id);
+  if (s.phase === 'play' && current(s) === p) action(s, p.id, { type: 'end' });
+}
+
+// ---------- computer players ----------
+
+// Computer players play one of three styles:
+//   cautious  keeps a cash reserve, never borrows to buy, pays debts down eagerly, saves, pays cash for splurges.
+//   balanced  borrows for a deal when its income covers the loan, keeps a modest buffer.
+//   bold      no reserve, takes lower-return deals, finances everything, carries its cards and loans, gambles.
+//             It borrows from the bank for a deal whose income covers half the loan's cost, betting on growth.
+export const BOT_STYLES = ['cautious', 'balanced', 'bold'];
+const STYLE = {
+  cautious: { reserve: 1.5, minReturn: 0.2, borrow: false, cover: 1 },
+  balanced: { reserve: 0, minReturn: 0.25, borrow: true, cover: 1 },
+  bold: { reserve: 0, minReturn: 0.15, borrow: true, cover: 0.5 },
+};
+const styleOf = (p) => STYLE[p.style] || STYLE.balanced;
+
+// A good sale: well above what they put in, or years of the asset's income.
+function goodSale(p, card) {
+  let best = null;
+  for (const a of p.assets) {
+    const offer = offerFor(card, a);
+    if (offer == null) continue;
+    const net = offer - a.mortgage;
+    if (net <= 0) continue;
+    const good = a.cf <= 0 ? net > a.down * 1.5 : net >= Math.max(a.down * 3, a.cf * 60);
+    if (good && (!best || net > best.net)) best = { asset: a, net };
+  }
+  return best;
+}
+
+// The best deal in the row this player can and wants to buy, and how (buy now, or raise the cash first).
+function dealMove(s, p) {
+  const st = styleOf(p);
+  const hasNeg = p.hand.some((c) => c.kind === 'negotiate');
+  const options = [];
+  for (const d of s.row) {
+    if (!leadsToUse(p.hand, d)) continue;
+    const good = d.cf > 0 ? (d.cf * 12) / d.down >= st.minReturn : d.type === 'land' && d.down <= (p.cash - expenses(p)) / 3;
+    if (!good) continue;
+    const down = dealDown(d, hasNeg);
+    const want = down + st.reserve * expenses(p);
+    if (want <= p.cash) {
+      options.push({ d, score: d.cf + 1, move: { type: 'buy', deal: d.id, negotiate: hasNeg } });
+      continue;
+    }
+    const short = want - p.cash;
+    if (p.fund && short <= p.fund * FUND_UNIT) {
+      options.push({ d, score: d.cf, move: { type: 'withdraw', amount: Math.ceil(short / FUND_UNIT) * FUND_UNIT } });
+      continue;
+    }
+    if (st.borrow && down > p.cash) {
+      const need = Math.ceil((down - p.cash - (p.fund || 0) * FUND_UNIT) / 1000) * 1000;
+      // Only cash in savings when the bank will lend the rest (or the savings and the loan check would undo each other).
+      const limit = Math.max(0, Math.floor((payday(p) - fundIncome(p)) / bankInterest(1000, rateOf(p))) * 1000); // once the savings are out
+      if (need > limit || d.cf < bankInterest(need, rateOf(p)) * st.cover) continue;
+      options.push({ d, score: d.cf - 1, move: p.fund ? { type: 'withdraw', amount: p.fund * FUND_UNIT } : { type: 'borrow', amount: need } });
+    }
+  }
+  options.sort((x, y) => y.score - x.score);
+  return options[0]?.move || null;
+}
+
+// Cautious players never gamble. Balanced ones have a little flutter when they're flush. Bold ones buy a jackpot
+// ticket, and when the credit cards are piling up they chase it: one big bet at Over 7 to clear them.
+function betFor(p) {
+  if (p.style === 'cautious') return null;
+  const card = p.debts.find((d) => d.id === 'card')?.balance || 0;
+  if (p.style === 'balanced') return p.cash >= expenses(p) * 3 && Math.random() < 0.3 ? { bet: 'evens', stake: 200 } : null;
+  if (card > income(p) * 2 && p.cash >= 1000) return { bet: 'evens', stake: Math.min(BETS.evens.max, Math.floor(p.cash / 100) * 100) };
+  const ticket = Math.min(BETS.jackpot.max, Math.floor(p.cash / 4 / 100) * 100);
+  return ticket >= 100 ? { bet: 'jackpot', stake: ticket } : null;
+}
+
+// How much a card in hand is worth keeping (for discarding and putting back).
+function cardValue(p, c) {
+  switch (c.kind) {
+    case 'lead': {
+      const n = p.hand.filter((x) => x.kind === 'lead' && x.lead === c.lead).length;
+      return (c.lead === 'any' ? 7 : c.lead === 'prop' ? 6 : 5) - Math.max(0, n - 3);
+    }
+    case 'sell':
+      return p.assets.some((a) => offerFor(c, a) != null) ? 6 : 2;
+    case 'negotiate':
+      return 4;
+    case 'tip':
+      return 4;
+    case 'hustle':
+      return 9;
+    case 'charity':
+      return p.style === 'cautious' ? 3 : 2;
+    case 'casino':
+      return p.style === 'bold' ? 4 : 0;
+    // Things that happen at once (only when putting one back): the worse it is, the lower.
+    case 'splurge':
+      return -10;
+    case 'laidoff':
+      return -9;
+    case 'shock':
+      return p.assets.length ? -8 : 1;
+    case 'expense':
+      return p.assets.length ? -6 : 1;
+    case 'baby':
+      return p.kids < 3 ? -7 : 1;
+    case 'rate':
+      return c.by > 0 ? -3 : 3;
+    default:
+      return 1;
+  }
+}
+
+function decide(s, p) {
+  const st = styleOf(p);
+  switch (s.phase) {
+    case 'draw':
+      return { type: 'draw' };
+    case 'pick': {
+      const worst = [...s.queue].sort((x, y) => cardValue(p, x) - cardValue(p, y))[0];
+      return { type: 'putBack', card: worst.id };
+    }
+    case 'splurge': {
+      const c = s.card;
+      const canFinance = !!c.finance && !c.finance.declined && c.finance.payment <= payday(p) * 0.6;
+      if (p.style === 'bold') return { type: 'splurge', finance: canFinance }; // keep the cash for deals
+      if (p.style === 'cautious') return { type: 'splurge', finance: canFinance && c.cost > p.cash - expenses(p) };
+      return { type: 'splurge', finance: canFinance && p.cash < c.cost * 2 };
+    }
+    case 'play': {
+      const hustle = p.hand.find((c) => c.kind === 'hustle');
+      if (hustle) return { type: 'play', card: hustle.id };
+      for (const c of p.hand.filter((x) => x.kind === 'sell')) {
+        const sale = goodSale(p, c);
+        if (sale) return { type: 'sell', card: c.id, asset: sale.asset.id };
+      }
+      for (const [sym, h] of Object.entries(p.stocks)) {
+        const info = STOCKS[sym];
+        const price = s.prices[sym];
+        if (!info.dividend && (price >= info.high || price >= (h.paid / h.qty) * 3)) return { type: 'trade', sym, qty: -h.qty };
+      }
+      const deal = dealMove(s, p);
+      if (deal) return deal;
+      if (!s.bought.length && p.hand.some((c) => c.kind === 'tip')) { // one stock purchase a turn
+        for (const [sym, info] of Object.entries(STOCKS)) {
+          const price = s.prices[sym];
+          if (price > info.low) continue;
+          const budget = info.dividend ? p.cash - expenses(p) * 2 : (p.cash - expenses(p) * (1 + st.reserve)) / 2;
+          const qty = info.dividend ? Math.floor(budget / price) : Math.floor(budget / price / 100) * 100;
+          if (qty > 0) return { type: 'trade', sym, qty };
+        }
+      }
+      const charity = p.hand.find((c) => c.kind === 'charity');
+      if (charity && !p.charity && p.cash - income(p) / 10 >= expenses(p) * 1.5) return { type: 'play', card: charity.id };
+      const chip = p.hand.find((c) => c.kind === 'casino');
+      if (chip && !s.casino) {
+        const b = betFor(p);
+        if (b) return { type: 'gamble', card: chip.id, ...b };
+      }
+      const tidy = tidyUp(s, p);
+      if (tidy) return tidy;
+      if (p.hand.length > HAND_LIMIT) {
+        const worst = [...p.hand].sort((x, y) => cardValue(p, x) - cardValue(p, y))[0];
+        return { type: 'discard', card: worst.id };
+      }
+      return { type: 'end' };
+    }
+  }
+  return null;
+}
+
+// Spare cash goes to the bank loan first, then down the credit cards, then the debt with the best payment for its size.
+function tidyUp(s, p) {
+  // Bold players keep cash for the dearest deal on the table, clearing the bank loan (the dearest debt) with what's
+  // spare; beyond that war chest they pay down debts and save like anyone else.
+  let buffer = p.style === 'cautious' ? expenses(p) * 1.5 : expenses(p) * 2 + 3000;
+  if (p.style === 'bold') {
+    const spare = p.cash - 1000;
+    if (p.loan && spare >= 1000) return { type: 'repay', amount: Math.min(p.loan, Math.floor(spare / 1000) * 1000) };
+    buffer += Math.max(0, ...s.row.map((d) => d.down));
+  }
+  if (p.loan && p.cash - 1000 >= buffer) return { type: 'repay', amount: Math.min(p.loan, Math.floor((p.cash - buffer) / 1000) * 1000) };
+  const card = p.debts.find((d) => d.id === 'card');
+  const spare = Math.floor((p.cash - buffer) / 100) * 100;
+  if (card && spare >= 500) return { type: 'payoff', id: 'card', amount: Math.min(card.balance, spare) };
+  const debt = p.debts.filter((d) => p.cash - d.balance >= buffer * 2 && d.payment / d.balance >= 0.02).sort((x, y) => y.payment / y.balance - x.payment / x.balance)[0];
+  if (debt) return { type: 'payoff', id: debt.id };
+  // Cautious players save everything above their buffer; balanced ones save what's well beyond it.
+  const keep = p.style === 'cautious' ? buffer + 1000 : buffer + 10000;
+  const save = Math.floor((p.cash - keep) / FUND_UNIT) * FUND_UNIT;
+  return save >= FUND_UNIT ? { type: 'invest', amount: save } : null;
+}
+
+// A computer player gets rid of a worn-out symbol if it eats a big share of payday or they're close to breaking away,
+// borrowing for it when the loan costs less a month than the upkeep.
+function scrapOrKeep(s, p) {
+  const { cost, symbol } = s.scrap;
+  const toy = p.toys.find((t) => t.key === symbol && t.wreck);
+  const worth = toy.upkeep >= 0.2 * Math.max(1, payday(p) + toy.upkeep) || passive(p) >= 0.6 * expenses(p);
+  if (!worth) return { type: 'scrap', keep: true };
+  if (cost <= p.cash) return { type: 'scrap' };
+  const need = Math.ceil((cost - p.cash) / 1000) * 1000;
+  if (need <= maxLoan(p) && bankInterest(need, rateOf(p)) < toy.upkeep) return { type: 'borrow', amount: need };
+  return { type: 'scrap', keep: true };
+}
+
+export function bot(s, playerId) {
+  if (s.phase === 'over') return null;
+  const p = s.players.find((x) => x.id === playerId);
+  if (!p || p.out) return null;
+  if (s.scrap?.id === p.id) return scrapOrKeep(s, p);
+  if (p !== current(s)) {
+    if (s.casino?.pending.includes(p.id)) {
+      const b = p.cash >= 100 ? betFor(p) : null;
+      return b ? { type: 'gamble', bet: b.bet, stake: Math.min(b.stake, BETS[b.bet].max) } : { type: 'pass' };
+    }
+    return null;
+  }
+  const move = decide(s, p);
+  if (move?.type === 'end' && waitingFor(s).length) return null; // let the others bet, or decide about a worn-out symbol
+  return move;
+}
+
+// ---------- views ----------
+
+function publicPlayer(s, p) {
+  return {
+    id: p.id,
+    name: p.name,
+    bot: p.bot,
+    job: p.job,
+    cash: p.cash,
+    salary: p.salary,
+    passive: passive(p),
+    income: income(p),
+    expenses: expenses(p),
+    payday: payday(p),
+    kids: p.kids,
+    charity: p.charity,
+    skip: p.skip,
+    free: p.free,
+    out: p.out,
+    restarts: p.restarts,
+    style: p.style,
+    retiredAt: p.retiredAt,
+    loan: p.loan,
+    fund: (p.fund || 0) * FUND_UNIT,
+    fundIncome: fundIncome(p),
+    tax: p.tax,
+    other: p.other,
+    perChild: p.perChild,
+    debts: p.debts,
+    assets: p.assets,
+    toys: p.toys,
+    upkeep: upkeep(p),
+    handSize: p.hand.length,
+    stocks: Object.entries(p.stocks).map(([sym, h]) => ({ sym, name: STOCKS[sym].name, qty: h.qty, avg: Math.round((h.paid / h.qty) * 100) / 100, dividend: STOCKS[sym].dividend || 0 })),
+    maxLoan: maxLoan(p),
+  };
+}
+
+// A card in someone's hand, with what it can do for them now.
+function handCard(s, p, c) {
+  const out = { ...c };
+  if (c.kind === 'sell') out.offers = p.assets.map((a) => ({ id: a.id, title: a.title, offer: offerFor(c, a), mortgage: a.mortgage, down: a.down, cf: a.cf })).filter((o) => o.offer != null);
+  if (c.kind === 'charity') out.gift = Math.round(income(p) / 10);
+  if (c.kind === 'hustle') out.pay = hustlePay(p);
+  return out;
+}
+
+export function view(s, playerId = null) {
+  const over = s.phase === 'over';
+  const me = s.players.find((p) => p.id === playerId);
+  const cur = current(s);
+  let mine = null;
+  if (me) {
+    const myTurn = !over && me === cur && !me.out;
+    mine = {
+      ...publicPlayer(s, me),
+      myTurn,
+      hand: me.hand.map((c) => handCard(s, me, c)),
+      // The three drawn cards to choose from, on a charity turn.
+      pick: myTurn && s.phase === 'pick' ? s.queue.map((c) => ({ ...c })) : null,
+      canBuy: s.row.map((d) => ({ id: d.id, leads: !!leadsToUse(me.hand, d), have: me.hand.filter((c) => c.kind === 'lead' && (c.lead === d.lead || c.lead === 'any')).length, down: d.down, negotiated: dealDown(d, true) })),
+      hasNegotiate: me.hand.some((c) => c.kind === 'negotiate'),
+      hasTip: me.hand.some((c) => c.kind === 'tip'),
+      joinCasino: !!s.casino?.pending.includes(me.id) && me.cash >= 100,
+      gift: Math.round(income(me) / 10),
+      bankRate: rateOf(me),
+      fundYield: FUND_YIELD,
+      scrap: s.scrap?.id === me.id ? { cost: s.scrap.cost, name: s.scrap.name, upkeep: me.toys.find((t) => t.key === s.scrap.symbol && t.wreck).upkeep } : null,
+    };
+  }
+  return {
+    phase: s.phase,
+    round: s.round,
+    age: ageAt(s.round),
+    bankRate: s.bankRate,
+    rounds: s.rounds,
+    goal: s.goal,
+    current: over ? null : cur.id,
+    dice: s.dice,
+    rollId: s.rollId,
+    card: s.card,
+    // What was drawn this turn: things that happened are public, cards kept are not.
+    drawn: s.drawn.map((d) => (d.keep ? { keep: true } : { kind: d.kind })),
+    casino: s.casino,
+    row: s.row,
+    prices: Object.entries(STOCKS).map(([sym, st]) => ({ sym, name: st.name, price: s.prices[sym], low: st.low, high: st.high, dividend: st.dividend || 0 })),
+    deckLeft: s.decks.deck.length,
+    handLimit: HAND_LIMIT,
+    waiting: over ? [] : waitingFor(s).map((id) => s.players.find((q) => q.id === id).name),
+    resales: RESALES,
+    symbols: SYMBOLS.map((y) => {
+      const st = s.symbols[y.key];
+      const worn = st.owner && st.sales >= RESALES;
+      const next = st.owner && !worn ? st.sales + 1 : 0;
+      return { ...y, owner: st.owner, sales: st.sales, upkeepNow: st.owner ? usedUpkeep(y.key, st.sales) : y.upkeep, nextPrice: usedPrice(y.key, next), worn };
+    }),
+    players: s.players.map((p) => publicPlayer(s, p)),
+    standings: over ? standings(s).map((p) => p.id) : null,
+    winners: s.winners,
+    endReason: s.endReason,
+    log: s.log.slice(-30),
+    me: mine,
+  };
+}

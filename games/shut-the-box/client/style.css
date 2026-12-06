@@ -1,0 +1,65 @@
+/* Shut The Box (shared layout, header, banner, dice and controls bar: /lib/game-ui.css) */
+.stb-bad { color: var(--bad); }
+.stb-gold { color: var(--accent); font-weight: 700; }
+
+.stb-box { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 1.1em;
+  background: radial-gradient(ellipse at center, #1f5236 0%, #14361f 75%); border: 10px solid #6b4423;
+  box-shadow: inset 0 0 40px #0008, 0 6px 18px #0006; padding: 1.4em 1em; }
+.stb-box.shut { border-color: var(--accent); }
+.stb-turn { font-size: 1.5em; font-weight: 800; }
+
+/* Tiles: wooden flaps that drop when shut */
+.stb-tiles { display: grid; gap: .45em; width: 100%; max-width: 46em; grid-template-columns: repeat(9, 1fr); perspective: 600px; }
+.stb-tiles.t10 { grid-template-columns: repeat(10, 1fr); }
+.stb-tiles.t12 { grid-template-columns: repeat(12, 1fr); }
+.stb-tile {
+  aspect-ratio: 2 / 3; padding: 0; border-radius: 6px; border: 2px solid #8a5a2b;
+  background: linear-gradient(#f3d9a4, #d9b36f); color: #3b240e; font-size: 1.9em; font-weight: 900;
+  font-family: Georgia, 'Times New Roman', serif; box-shadow: 0 4px 0 #6b4423;
+  transition: transform .25s, background .2s, box-shadow .2s; transform-origin: bottom;
+}
+.stb-tile[data-tile] { cursor: pointer; }
+.stb-tile[data-tile]:hover { border-color: var(--accent); }
+.stb-tile.sel { background: linear-gradient(#ffe48a, var(--accent)); border-color: #fff; transform: translateY(-10px); box-shadow: 0 10px 14px #0007; }
+.stb-tile.down { transform: rotateX(70deg); background: #3d2914; color: #0000; border-color: #2a1b0c; box-shadow: none; opacity: .65; }
+.stb-tile:disabled { opacity: 1; }
+
+/* Dice */
+.stb-dice { display: flex; gap: .7em; align-items: center; min-height: 4em; }
+.stb-total { font-size: 2em; font-weight: 900; color: var(--accent); margin-left: .3em; min-width: 1.5em; }
+.stb-dice.rolling .stb-total { animation: stb-pop .7s ease-out; }
+@keyframes stb-pop { 0%, 60% { opacity: 0; transform: scale(.4); } 100% { opacity: 1; transform: none; } }
+
+.stb-status { font-size: 1.15em; min-height: 1.5em; }
+.stb-box.stuck .stb-status { background: #0006; padding: .4em .9em; border-radius: 8px; }
+.stb-box.shut .stb-status { font-size: 1.6em; font-weight: 900; color: var(--accent); }
+
+/* Scores */
+.stb-scores { list-style: none; margin: 0; padding: 0; }
+.stb-scores li { padding: 9px 4px; border-top: 1px solid var(--line); }
+.stb-scores li:first-child { border-top: 0; }
+.stb-scores .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stb-scores .tot { font-size: 1.2em; font-variant-numeric: tabular-nums; min-width: 2ch; text-align: right; }
+.stb-scores li.cur .nm { color: var(--accent); font-weight: 700; }
+.stb-scores li.win .tot { color: var(--accent); }
+.stb-scores li.out { opacity: .45; }
+.stb-scores .bar { height: 6px; margin-top: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; }
+.stb-scores .bar i { display: block; height: 100%; background: var(--good); transition: width .4s; }
+.stb-scores .bar.hot i { background: var(--accent); }
+.stb-scores .bar.over i, .stb-scores li.out .bar i { background: var(--bad); }
+.stb-tag { font-size: .7rem; padding: 1px 6px; border-radius: 4px; text-transform: uppercase; font-weight: 800; background: #6b1f28; }
+
+/* Seat */
+.stb-seat .stb-box { border-width: 7px; padding: 1em .6em; }
+.stb-seat .stb-tile { font-size: 1.4em; }
+.stb-seat .stb-tiles.t12 .stb-tile { font-size: 1.05em; }
+.stb-seat .small-box { font-size: .8em; }
+.stb-big { font-size: 2.4rem; font-weight: 800; color: var(--accent); }
+
+/* Per-player boxes and alternating rolls */
+.stb-mini { display: inline-flex; gap: 2px; }
+.stb-mini i { width: 7px; height: 12px; border-radius: 2px; background: #d9b36f; }
+.stb-mini i.down { background: #3d2914; opacity: .6; }
+.stb-dice.stale { opacity: .45; filter: grayscale(.6); }
+.stb-wait { text-align: center; }
+.small-box > div:first-child { color: var(--muted); }

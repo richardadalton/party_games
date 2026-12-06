@@ -1,0 +1,8 @@
+node_modules/
+.DS_Store
+games/*/data/
+.idea/
+*.log
+.env
+.claude/
+feedback.md

@@ -1,0 +1,65 @@
+/* Yacht (shared layout, header, banner, dice and controls bar: /lib/game-ui.css) */
+.yt-board { --g-board-font: clamp(14px, 1.1vw, 26px); --g-side: minmax(0, 1.3fr); }
+.yt-gold { color: var(--accent); font-weight: 800; }
+
+/* Dice tray: green felt in a wooden rim */
+.yt-tray { display: flex; flex-direction: column; align-items: center; gap: 1em; text-align: center;
+  background: radial-gradient(ellipse at center, #1f5236 0%, #14361f 75%); border: 10px solid #6b4423;
+  box-shadow: inset 0 0 40px #0008, 0 6px 18px #0006; padding: 1.2em 1em; }
+.yt-tray.joker { border-color: var(--accent); }
+.yt-turn { width: 100%; font-size: 1.5em; font-weight: 800; }
+.yt-status { font-size: 1.1em; min-height: 1.5em; }
+.yt-skip { align-self: flex-end; }
+
+.yt-dice { display: flex; gap: .7em; justify-content: center; flex-wrap: nowrap; }
+.yt-slot { display: flex; flex-direction: column; align-items: center; gap: .3em; }
+.yt-held { font-size: .7em; font-weight: 900; letter-spacing: .1em; color: var(--accent); min-height: 1.2em; }
+.yt-dice .g-die.held { background: #fff3c9; outline: 3px solid var(--accent); outline-offset: 2px; transform: translateY(-6px);
+  box-shadow: 0 10px 0 #a8873a, 0 12px 16px #0007; }
+.yt-dice .g-die.idle { opacity: .35; filter: grayscale(1); }
+.yt-dice.can-hold .g-die { cursor: pointer; }
+
+/* Rolls left: three little pips */
+.yt-rolls { display: inline-flex; gap: 4px; vertical-align: middle; margin-left: .3em; }
+.yt-rolls i { width: .55em; height: .55em; border-radius: 50%; border: 2px solid currentColor; opacity: .5; }
+.yt-rolls i.on { background: currentColor; opacity: 1; }
+
+/* Scorecard */
+.yt-cardwrap { padding: 8px; overflow-x: auto; }
+.yt-card { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.yt-card th, .yt-card td { padding: .38em .6em; border-bottom: 1px solid var(--line); }
+.yt-card thead th { font-size: .95em; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 8em; }
+.yt-card thead th.cur { color: var(--accent); }
+.yt-card thead th.win::before { content: '🏆 '; }
+.yt-card tbody th, .yt-card tfoot th { text-align: left; font-weight: 600; white-space: nowrap; }
+.yt-card th small { display: block; font-size: .7em; color: var(--muted); font-weight: 400; }
+.yt-card td small { color: var(--muted); font-size: .75em; }
+.yt-card tbody + tbody tr:first-child > * { border-top: 2px solid var(--line); }
+.yt-card td.cur { background: #f2b33d10; }
+.yt-card td.zero { color: var(--muted); }
+.yt-card td.opt { color: #f2b33d99; font-style: italic; }
+.yt-card td.opt.zero { color: #8f9bb666; }
+.yt-card tr.sum th, .yt-card tr.sum td { background: var(--panel-2); font-size: .9em; }
+.yt-card tr.total th, .yt-card tr.total td { font-size: 1.25em; border-bottom: 0; }
+.yt-card tr.pick { cursor: pointer; }
+.yt-card tr.pick:hover td.opt { color: var(--accent); }
+.yt-card tr.chosen th, .yt-card tr.chosen td { background: var(--accent); color: var(--accent-ink); }
+.yt-card tr.chosen th small { color: var(--accent-ink); }
+
+.yt-standings { list-style: none; margin: 0; padding: 0; }
+.yt-standings li { display: flex; padding: 7px 4px; border-top: 1px solid var(--line); }
+.yt-standings li:first-child { border-top: 0; }
+.yt-standings li.cur { color: var(--accent); font-weight: 700; }
+.yt-standings li.win b { color: var(--accent); }
+
+/* Board */
+.yt-board .g-die { width: 4.6em; height: 4.6em; }
+.yt-final { max-width: 1000px; }
+
+/* Seat */
+.yt-seat .yt-tray { border-width: 7px; padding: 1em .5em; }
+.yt-seat .yt-tray.small { font-size: .8em; }
+.yt-seat .yt-dice { gap: .5em; }
+.yt-seat .g-die { width: min(3.6em, 15vw); height: min(3.6em, 15vw); }
+.yt-seat .yt-card th, .yt-seat .yt-card td { padding: .55em .6em; }
+.yt-big { font-size: 2.4rem; font-weight: 800; color: var(--accent); }

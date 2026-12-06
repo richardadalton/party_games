@@ -1,0 +1,26 @@
+name: games
+services:
+  app:
+    build: .
+    image: games:local
+    environment:
+      # The public address, used for join links and the lobby QR code. Set it in .env (see .env.example).
+      PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
+    # No published port: a reverse proxy (e.g. nginx-proxy-manager) reaches it over the shared "proxy" network as http://games:3000.
+    networks:
+      proxy:
+        aliases: [games]
+    volumes:
+      # Saved editions (and other game data). On the host so they survive every redeploy.
+      - ./data:/data
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+networks:
+  # Shared with the reverse proxy (made once on the server: docker network create proxy)
+  proxy:
+    external: true

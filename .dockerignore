@@ -1,0 +1,11 @@
+node_modules
+.git
+.idea
+.claude
+.DS_Store
+data
+test
+**/*.test.js
+*.log
+deploy.sh
+.env

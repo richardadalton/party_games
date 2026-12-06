@@ -1,0 +1,69 @@
+/* Goofspiel (shared layout, header, banner and controls bar: /lib/game-ui.css) */
+.gs-board, .gs-seat { --g-accent: #4ade80; --g-side: minmax(250px, 27%); }
+
+/* Cards */
+.gs-card { --pc: #94a3b8; position: relative; width: 4.2em; aspect-ratio: 5 / 7; border-radius: .45em; flex: none; }
+.gs-card.face { background: #fdfdfb; color: #1f2937; border: 2px solid var(--pc); box-shadow: 0 3px 8px #0006; padding: 0;
+  display: grid; place-items: center; font-family: Georgia, 'Times New Roman', serif; font-weight: 700; }
+.gs-card.face.prize { --pc: #dc2626; color: #dc2626; }
+.gs-card.face.bid .pip, .gs-card.face.bid i { color: var(--pc); filter: brightness(.75); }
+.gs-card .corner { position: absolute; top: .2em; left: .3em; font-size: 1.05em; line-height: 1; display: flex; flex-direction: column; align-items: center; }
+.gs-card .corner i { font-style: normal; font-size: .8em; }
+.gs-card .corner.b { top: auto; left: auto; bottom: .2em; right: .3em; transform: rotate(180deg); }
+.gs-card .pip { font-size: 2em; }
+.gs-card.back { border: 2px solid #fff; box-shadow: 0 3px 8px #0006;
+  background: repeating-linear-gradient(45deg, var(--pc), var(--pc) 5px, color-mix(in srgb, var(--pc) 60%, #000) 5px, color-mix(in srgb, var(--pc) 60%, #000) 10px); }
+.gs-card.slot { border: 2px dashed #ffffff40; background: #00000020; }
+.gs-card.big { width: 6.4em; font-size: 1.15em; }
+.gs-card.big .pip { font-size: 2.6em; }
+.gs-card.drop { animation: gs-drop .3s ease-out; }
+.gs-card.flip { animation: gs-flip .45s ease-out; }
+.gs-card.won { outline: 4px solid var(--accent); outline-offset: 2px; box-shadow: 0 0 24px var(--accent); }
+.gs-card.tied { outline: 3px dashed #fff8; outline-offset: 2px; }
+@keyframes gs-drop { from { transform: translateY(-30px); opacity: 0; } }
+@keyframes gs-flip { from { transform: rotateY(90deg); } }
+
+/* Table: green felt with the prize on top and everyone's bid below */
+.gs-table { display: flex; flex-direction: column; align-items: center; gap: .9em; padding: 1.4em 1em;
+  background: radial-gradient(ellipse at center, #1f6b3a 0%, #123d22 80%); border: 8px solid #4a2f17; box-shadow: inset 0 0 40px #0008; }
+.gs-prize { display: flex; align-items: center; }
+.gs-prize .under { margin-right: -3.2em; transform: rotate(-8deg) scale(.9); opacity: .9; }
+.gs-prize .under + .under { transform: rotate(-4deg) scale(.95); }
+.gs-worth { font-size: 1.2em; }
+.gs-worth b { color: var(--accent); font-size: 1.3em; }
+.gs-line { font-size: 1.25em; text-align: center; min-height: 1.5em; }
+.gs-bids { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.1em; margin-top: .4em; }
+.gs-player { display: flex; flex-direction: column; align-items: center; gap: .35em; min-width: 5em; }
+.gs-player .nm { font-weight: 800; max-width: 7em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gs-player .pts { font-weight: 800; font-variant-numeric: tabular-nums; }
+
+/* Scores and what's left */
+.gs-scores { list-style: none; margin: 0; padding: 0; }
+.gs-scores li { padding: 8px 2px; border-top: 1px solid var(--line); }
+.gs-scores li:first-child { border-top: 0; }
+.gs-scores b { font-size: 1.2em; min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
+.gs-scores .gain { color: var(--good); font-weight: 800; }
+.gs-scores li.win b { color: var(--accent); }
+.gs-scores .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gs-strip { display: flex; gap: 2px; margin-top: 5px; }
+.gs-strip i { flex: 1; font-style: normal; font-size: .62rem; text-align: center; padding: 1px 0; border-radius: 3px; background: #f1f5f9; color: #1f2937; font-weight: 700; }
+.gs-strip i.used { background: transparent; color: #ffffff30; text-decoration: line-through; }
+.gs-upcoming { display: flex; flex-wrap: wrap; gap: 5px; }
+.gs-upcoming span { min-width: 1.8em; text-align: center; padding: 2px 6px; border-radius: 5px; background: #fdfdfb; color: #dc2626; font-weight: 800; font-family: Georgia, serif; }
+
+/* Board */
+.gs-board .gs-table { min-height: 24em; justify-content: center; }
+.gs-board .gs-bids .gs-card { width: 5em; }
+
+/* Seat */
+.gs-table.small { border-width: 6px; padding: 1em .6em; font-size: .9em; }
+.gs-table.small .gs-card.big { width: 5em; }
+.gs-note { text-align: center; }
+.gs-hand { display: grid; grid-template-columns: repeat(auto-fill, minmax(3.6em, 1fr)); gap: 8px; justify-items: center; }
+.gs-hand .gs-card { width: 100%; max-width: 4.6em; cursor: pointer; transition: transform .15s, box-shadow .15s; font-size: 1.05rem; }
+.gs-hand .gs-card:hover { transform: translateY(-3px); }
+.gs-hand .gs-card.chosen { transform: translateY(-8px); outline: 3px solid var(--accent); outline-offset: 2px; box-shadow: 0 8px 18px #000a; }
+.gs-mine { display: flex; align-items: center; gap: .8em; font-size: 1.1em; }
+.gs-mine .gs-card { width: 3.4em; }
+.gs-mine.win b { color: var(--good); font-size: 1.6em; }
+.gs-big { font-size: 2.4rem; font-weight: 800; color: var(--accent); }

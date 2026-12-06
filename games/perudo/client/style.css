@@ -1,0 +1,112 @@
+/* Perudo (shared layout, header, banner, dice and controls bar: /lib/game-ui.css) */
+.pd-board { --g-board-font: clamp(14px, 1.1vw, 26px); --g-side: 15em; }
+.pd-seat { --g-seat-pad: 260px; }
+
+/* Felt: deep red, like a cup-and-dice bar table */
+.pd-felt { display: flex; flex-direction: column; align-items: center; gap: .9em; text-align: center;
+  background: radial-gradient(ellipse at center, #6b1f24 0%, #3d1015 80%); border: 10px solid #5a3a1e;
+  box-shadow: inset 0 0 40px #0009, 0 6px 18px #0006; padding: 1.2em 1em; }
+.pd-felt.palifico { border-color: var(--accent); }
+.pd-felt.small { border-width: 6px; padding: .9em .6em; }
+
+.pd-tag { font-size: .85em; padding: 3px 10px; border-radius: 99px; background: #0004; color: #f3d9b1; }
+.pd-tag.hot { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+
+/* Dice */
+.pd-hand { display: flex; gap: .45em; flex-wrap: wrap; justify-content: center; min-height: 2em; }
+.pd-hand.mine { gap: .6em; }
+:is(.pd-board, .pd-seat) .g-die { width: 3.2em; height: 3.2em; border-radius: .55em; padding: .4em; box-shadow: 0 3px 0 #bbb, 0 5px 10px #0006; }
+:is(.pd-board, .pd-seat) .g-die.f1 i.on { background: #c0262d; } /* aces are wild: red pip */
+:is(.pd-board, .pd-seat) .g-die.sm { width: 1.7em; height: 1.7em; padding: .2em; border-radius: .3em; box-shadow: 0 2px 0 #bbb; }
+:is(.pd-board, .pd-seat) .g-die.cup { background: linear-gradient(160deg, #3a2614, #1c120a); box-shadow: inset 0 0 0 2px #6b4a2a, 0 3px 6px #0006; }
+:is(.pd-board, .pd-seat) .g-die.match { outline: 3px solid var(--accent); outline-offset: 2px; transform: translateY(-3px); }
+:is(.pd-board, .pd-seat) .g-die.dim { opacity: .3; }
+
+/* Bids */
+.pd-bid { display: inline-flex; align-items: center; gap: .25em; font-variant-numeric: tabular-nums; }
+.pd-bid .x { opacity: .6; font-size: .85em; }
+.pd-bid.big { font-size: 2.2em; font-weight: 800; }
+.pd-bid.big .g-die.sm { width: 1.1em; height: 1.1em; }
+.pd-current { display: flex; flex-direction: column; align-items: center; gap: .2em; min-height: 4em; justify-content: center; }
+.pd-current .pd-bid.big { font-size: 3.4em; }
+.pd-nobid { font-size: 1.4em; }
+.pd-status { font-size: 1.1em; min-height: 1.5em; }
+.pd-reveal-text .result { font-size: 1.25em; font-weight: 800; margin: .3em 0; color: var(--accent); }
+.pd-actions { justify-content: center; }
+
+.pd-history { list-style: none; margin: 0; padding: 0; }
+.pd-history li { display: flex; align-items: center; padding: 5px 4px; border-top: 1px solid var(--line); }
+.pd-history li:first-child { border-top: 0; }
+.pd-history li:last-child { color: var(--accent); font-weight: 700; }
+
+/* The table: an oval of felt with the players' spots around the rim. Everything on it is sized from the
+   table's own width (cqi), so a narrow table (the TV sharing the screen with a phone) shrinks as one piece
+   instead of its spots spilling over the edges. On a full-width TV that comes to the board's normal size. */
+.pd-roomwrap { container-type: inline-size; }
+.pd-room { position: relative; width: min(100%, calc((100vh - 7em) * 1.7)); aspect-ratio: 1.7; margin: 0 auto;
+  font-size: min(1em, 1.45cqi, 2.3vh); }
+.pd-oval { position: absolute; inset: 8% 6%; border-radius: 50%;
+  background: radial-gradient(ellipse at center, #6b1f24 0%, #3d1015 75%);
+  border: 1.1em solid #5a3a1e; box-shadow: inset 0 0 60px #000a, 0 0 0 .3em #3a2410, 0 14px 40px #000a; }
+.pd-oval.palifico { border-color: var(--accent); }
+.pd-centre { position: absolute; inset: 24% 26%; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: .7em; text-align: center; }
+
+.pd-spot { position: absolute; transform: translate(-50%, -50%); width: 13em; display: flex; flex-direction: column;
+  align-items: center; gap: .4em; padding: .6em .7em; text-align: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 16px #0008; }
+.pd-spot .name { font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-spot-dice { min-height: 3.6em; display: flex; align-items: center; justify-content: center; }
+.pd-spot .pd-hand { gap: .3em; }
+.pd-spot .g-die.sm { width: 1.8em; height: 1.8em; }
+.pd-said { font-size: 1.1em; padding: 2px 10px; border-radius: 99px; background: #0005; }
+.pd-spot.cur { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent), 0 6px 16px #0008; }
+.pd-spot.cur .name { color: var(--accent); }
+.pd-spot.lost { border-color: var(--bad); box-shadow: 0 0 0 3px var(--bad); }
+.pd-spot.out { opacity: .4; }
+.pd-spot.win { border-color: var(--good); box-shadow: 0 0 0 3px var(--good); }
+
+/* A leather dice cup, upside down over the dice */
+.pd-cup { position: relative; width: 3em; height: 3.4em; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(90deg, #2a1a0c, #7a5230 45%, #3a2414);
+  clip-path: polygon(20% 0, 80% 0, 100% 100%, 0 100%); border-radius: .3em .3em 0 0; }
+.pd-cup::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: .35em; background: #c9a227; }
+.pd-cup b { color: #f3d9b1; font-size: 1.3em; text-shadow: 0 1px 2px #000; }
+.pd-cup.shake { animation: pd-shake .6s ease-in-out; }
+@keyframes pd-shake {
+  0%, 100% { transform: none; }
+  20% { transform: translateX(-4px) rotate(-8deg); }
+  40% { transform: translateX(4px) rotate(8deg); }
+  60% { transform: translateX(-3px) rotate(-5deg); }
+  80% { transform: translateX(2px) rotate(3deg); }
+}
+
+.pd-side h3 { margin: 0 0 .4em; }
+
+/* Board */
+.pd-board .g-hero { margin-bottom: 16px; }
+.pd-board .g-grid { align-items: center; }
+/* When the board has only part of the screen (e.g. beside a phone), the bids go under the table so the table
+   gets the full width. */
+.pd-board { container-type: inline-size; }
+@container (max-width: 1100px) {
+  .pd-board .g-grid { grid-template-columns: minmax(0, 1fr); }
+  .pd-board .pd-side { width: min(100%, 26em); justify-self: center; }
+}
+.pd-skip { align-self: flex-end; }
+
+/* Seat */
+.pd-seat .pd-hand.mine .g-die { width: min(3.4em, 15vw); height: min(3.4em, 15vw); }
+.pd-peek { font-size: .9rem; padding: 6px 12px; background: #0003; }
+
+.pd-seat .g-controls { justify-content: center; }
+.pd-seat .g-controls > button { flex: 1; max-width: 520px; }
+.pd-bidder { width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 10px; }
+.pd-faces { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.pd-face { padding: 8px 0; display: flex; justify-content: center; }
+.pd-face .g-die.sm { width: 2em; height: 2em; }
+.pd-face.on { background: var(--accent); border-color: var(--accent); }
+.pd-qty button { font-size: 1.4rem; padding: 6px 18px; }
+.pd-qty .grow { text-align: center; }
+.pd-expect { text-align: center; font-size: .85rem; margin-top: -4px; }
+.pd-dudo { background: var(--bad); border-color: var(--bad); color: #fff; }
