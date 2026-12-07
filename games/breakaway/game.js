@@ -776,10 +776,14 @@ function happen(s, p, c) {
       }
       return false;
     case 'laidoff': {
-      // A month with no pay: your costs (no tax, with no salary), and what you can't cover goes on the cards.
+      // A month with no salary: your costs (no tax, with no salary) less your passive income, which keeps coming in.
+      // What you can't cover goes on the cards.
       s.card = { ...c, by: p.id };
-      const e = expenses(p) - p.tax;
-      note(s, `${p.name} is laid off: pays a month of costs (${money(e)}) and misses their next turn, and its payday.`);
+      const e = Math.max(0, expenses(p) - p.tax - passive(p));
+      const covered = passive(p) > 0 ? ` after ${money(passive(p))} of passive income` : '';
+      note(s, e > 0
+        ? `${p.name} is laid off: pays a month of costs (${money(e)}${covered}) and misses their next turn, and its payday.`
+        : `${p.name} is laid off, but their passive income covers the month. They miss their next turn, and its payday.`);
       p.skip = 1;
       payOrCharge(s, p, e);
       return false;

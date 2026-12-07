@@ -22,6 +22,9 @@
 // Shares out of the small deals: prices move every turn, trading takes a market card. Deal cash flow ×0.65:
 //   cautious solo median 58 · balanced 56 · bold 56 · 4-player winner median 48 ·
 //   wins cautious 23% / balanced 25% / bold 28% of seats
+// Laid off: passive income still comes in, so the month costs expenses less tax less passive. No change in pace:
+//   cautious solo median 58 · balanced 57 · bold 55 · 4-player winner median 48 ·
+//   wins cautious 25% / balanced 24% / bold 26% of seats
 import { setup, action, bot, BOT_STYLES, START_AGE } from '../games/breakaway/game.js';
 
 const N = Number(process.argv[2]) || 1000;

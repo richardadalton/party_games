@@ -97,7 +97,7 @@ function cardHtml(v, c) {
       tone = 'market bad';
       label = 'Life';
       head = '📦 Laid off';
-      body = `<p>A month of costs with no pay, and the next turn (and its payday) is missed.</p>`;
+      body = `<p>A month of costs with no salary: passive income still comes in. The next turn (and its payday) is missed.</p>`;
       break;
     case 'offer': {
       const by = esc(player(v, c.by).name);

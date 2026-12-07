@@ -655,7 +655,7 @@ test('bankrupt: lose everything (but your hand) and start again in a new job; yo
   assert.equal(view(s).current, 'p2');
 });
 
-test('laid off: pay a month of costs (no tax) and miss your next turn and its payday; what you can’t cover goes on the cards', () => {
+test('laid off: pay a month of costs (no tax) less passive income and miss your next turn and its payday; what you can’t cover goes on the cards', () => {
   const s = fresh();
   turn(s, ann(s), [{ kind: 'laidoff' }, OPP]);
   assert.equal(ann(s).cash, 5000 + 720 - (1180 - 290));
@@ -675,6 +675,21 @@ test('laid off: pay a month of costs (no tax) and miss your next turn and its pa
   assert.equal(ann(t).cash, 0);
   assert.equal(ann(t).debts.find((d) => d.id === 'card').balance, 2200 + 890 - 300);
   assert.equal(ann(t).loan, 0);
+
+  // Passive income keeps coming in: rent covers part of the month, or all of it.
+  const u = fresh();
+  ann(u).assets.push({ id: 1, type: 'condo', title: 'Condo', price: 35000, down: 3000, cf: 400, mortgage: 32000 });
+  const cash = ann(u).cash;
+  turn(u, ann(u), [{ kind: 'laidoff' }, OPP]);
+  assert.equal(ann(u).cash, cash + payday(ann(u)) - (expenses(ann(u)) - ann(u).tax - 400));
+  assert.equal(ann(u).skip, 1);
+
+  const w = fresh();
+  ann(w).assets.push({ id: 1, type: 'plex', title: 'Fourplex', price: 90000, down: 9000, cf: 1000, mortgage: 81000 });
+  const cash2 = ann(w).cash;
+  turn(w, ann(w), [{ kind: 'laidoff' }, OPP]);
+  assert.equal(ann(w).cash, cash2 + payday(ann(w)));
+  assert.ok(w.log.some((l) => l.includes('passive income covers the month')));
 });
 
 test('charity: give 10% of your income; for three turns draw two cards and keep both', () => {
@@ -761,7 +776,7 @@ test('savings fund: $1,000s in and out at any time, a safe passive income, cashe
   assert.throws(() => action(s, 'p1', { type: 'withdraw', amount: 5000 }), /\$4,000 saved/);
   action(s, 'p1', { type: 'withdraw', amount: 1000 });
   assert.deepEqual([a.cash, a.fund], [2000, 3]);
-  // An $890 layoff with $360 in hand: $1,000 of savings is cashed in, nothing goes on the cards.
+  // An $830 layoff ($890 of costs less the fund's $60) with $300 in hand: $1,000 of savings is cashed in, nothing goes on the cards.
   a.cash = 300;
   a.salary = 1180; // a payday of $0 (plus the fund's $60)
   const card = a.debts.find((d) => d.id === 'card').balance;
