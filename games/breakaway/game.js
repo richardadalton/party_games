@@ -19,8 +19,8 @@
 // (one bet; then everyone else may place one bet too, and the odds favour the house); balance transfer (your credit
 // cards cost nothing for three paydays, for a 3% fee); charity (give 10% of your income:
 // for three turns draw two cards and keep both); negotiate (25% off a deal's down payment); side hustle (cash now).
-// Splurges are sized to your lifestyle (income). Cash saved buys a roll to resist: half a month of expenses 5+, a month
-// 4+, two months 3+, three months 2+. Pay up, or finance the big ones; what you can't cover in cash goes on the credit cards. Some
+// Splurges are sized to your lifestyle (income). Money in the savings fund buys a roll to resist (cash in hand doesn't:
+// saving is a conscious choice): half a month of expenses 5+, a month 4+, two months 3+, three months 2+. Pay up, or finance the big ones; what you can't cover in cash goes on the credit cards. Some
 // splurges are status symbols: see SYMBOLS.
 // Savings: any time, put cash in the savings fund in $1,000s: each pays $20 a month of passive income, safely, and
 // comes back out at $1,000. When you're short, savings are cashed in before borrowing or the cards.
@@ -433,14 +433,15 @@ function splurgeCard(theme, p) {
   return c;
 }
 
-// Discipline: cash saved (in hand or in the savings fund) gives you a roll to resist a splurge. Half a month of expenses: 5+. A month: 4+. Two: 3+. Three: 2+.
+// Discipline: money in the savings fund gives you a roll to resist a splurge; cash in hand doesn't count, because saving
+// is a conscious choice. Half a month of expenses: 5+. A month: 4+. Two: 3+. Three: 2+.
 export const DISCIPLINE = [
   { months: 3, need: 2 },
   { months: 2, need: 3 },
   { months: 1, need: 4 },
   { months: 0.5, need: 5 },
 ];
-export const reserve = (p) => Math.max(0, p.cash) + (p.fund || 0) * FUND_UNIT;
+export const reserve = (p) => (p.fund || 0) * FUND_UNIT;
 export const disciplineNeed = (p) => DISCIPLINE.find((d) => reserve(p) >= d.months * expenses(p))?.need ?? null;
 
 // Short of cash, the savings fund is cashed in first (in $1,000s): it's what it's for.

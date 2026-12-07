@@ -336,10 +336,10 @@ test('balance transfer needs something on the credit cards', () => {
   assert.throws(() => action(s, 'p1', { type: 'play', card: card.id }), /nothing on your credit cards/);
 });
 
-test('discipline counts savings as well as cash in hand', () => {
+test('discipline counts savings, not cash in hand', () => {
   const s = fresh();
   const a = ann(s);
-  a.cash = 100;
+  a.cash = 10000; // three months and more, but in hand: no roll
   assert.equal(disciplineNeed(a), null);
   a.fund = 3; // $3,000 saved: over two months of a barista's $1,180 expenses
   assert.equal(disciplineNeed(a), 3);
@@ -424,24 +424,25 @@ test('splurges are sized to your income: passive income moves you up a tier', ()
   assert.equal(s.card.tierName, 'High life');
 });
 
-test('discipline: cash saved buys a roll to resist a splurge', () => {
+test('discipline: savings buy a roll to resist a splurge', () => {
   const s = fresh(); // expenses $1,180
   const a = ann(s);
-  for (const [cash, need] of [[500, null], [590, 5], [1180, 4], [2359, 4], [2360, 3]]) {
-    a.cash = cash;
-    assert.equal(disciplineNeed(a), need, `cash ${cash}`);
+  for (const [fund, need] of [[0, null], [1, 5], [2, 4], [3, 3], [4, 2]]) {
+    a.fund = fund;
+    assert.equal(disciplineNeed(a), need, `$${fund},000 saved`);
   }
-  a.cash = 460; // + the $720 payday = a month: 4+
+  a.fund = 2; // $2,000: over a month, 4+
+  a.cash = 460;
   turn(s, a, [{ kind: 'splurge' }, OPP], { splurges: [TYRES], random: () => 0.5 }); // rolls a 4
   assert.equal(s.card.resisted, true);
   assert.deepEqual([s.card.discipline.need, s.card.discipline.roll], [4, 4]);
-  assert.equal(a.cash, 1180);
+  assert.equal(a.cash, 460 + 720 + 40); // payday, plus the savings' $40
   action(s, 'p1', { type: 'end' });
 
   a.cash = 460;
   turn(s, a, [{ kind: 'splurge' }, OPP], { splurges: [TYRES], random: () => 0.4 }); // rolls a 3: gives in and pays
   assert.equal(s.card.resisted, undefined);
-  assert.equal(a.cash, 1180 - 900);
+  assert.equal(a.cash, 460 + 720 + 40 - 900);
 });
 
 test('a splurge you can’t cover in cash goes on the credit cards; finance is a fixed-term loan', () => {

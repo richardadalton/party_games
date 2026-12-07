@@ -11,6 +11,34 @@ const paymentAfter = (d, balance) =>
   balance <= 0 ? 0 : d.left ? annuity(balance, d.rate, d.left) : Math.max(10, Math.round((d.payment * balance) / d.balance / 10) * 10);
 const CARD_RATE = 0.03;
 
+// ---------- what an action changes (shown beside its button) ----------
+// The splurge roll your savings buy (see DISCIPLINE below; cash in hand doesn't count), as it is and after a change in
+// savings and expenses. More expenses need more months saved, so borrowing can cost you your roll and repaying can win it.
+const rollFor = (saved, expenses) => DISCIPLINE.find((d) => saved >= d.months * expenses)?.need ?? null;
+const rollName = (n) => (n ? `${n}+` : 'no roll');
+const rollNow = (me) => rollFor(me.fund, me.expenses);
+// '' if the roll doesn't change; otherwise "splurge roll 2+ → 4+", coloured by whether it gets better or worse.
+function rollShift(me, dFund, dExpenses = 0) {
+  const was = rollNow(me);
+  const now = rollFor(Math.max(0, me.fund + dFund), me.expenses + dExpenses);
+  if (was === now) return '';
+  const worse = (now ?? 7) > (was ?? 7);
+  return `<span class="${worse ? 'bad' : 'good'}">splurge roll ${rollName(was)} → ${rollName(now)}</span>`;
+}
+const joinBits = (bits) => bits.filter(Boolean).join(' · ');
+// How much a $1,000 repayment takes off a debt's monthly payment (a bank loan saves its interest).
+const repaySaves = (me, d) => {
+  if (d.free || !d.balance) return 0;
+  const part = Math.min(1000, d.balance);
+  return Math.round(((d.payment - paymentAfter(d, d.balance - part)) * 1000) / part);
+};
+// The debt that a $1,000 repayment helps most, as { name, saves } (per $1,000, a month), or null.
+function bestRepay(me) {
+  const all = me.debts.map((d) => ({ name: d.name, saves: repaySaves(me, d) }));
+  if (me.loan) all.push({ name: 'Bank loan', saves: Math.round(1000 * me.bankRate) });
+  return all.sort((a, b) => b.saves - a.saves).find((x) => x.saves > 0) ?? null;
+}
+
 const nameOf = (v, id, viewerId) => (id === viewerId ? 'You' : esc(player(v, id)?.name ?? '?'));
 const COLORS = ['#f59e0b', '#38bdf8', '#f472b6', '#a3e635', '#c084fc', '#fb7185'];
 const colorOf = (v, id) => COLORS[v.players.findIndex((p) => p.id === id) % COLORS.length];
@@ -357,7 +385,8 @@ function handCardHtml(v, me, c, playing) {
         acts = c.offers
           .map((o) => {
             const net = o.offer - o.mortgage;
-            return `<div class="ba-offer"><div class="grow small">${esc(o.title)}<div class="muted">${money(o.offer)}${o.mortgage ? ` − ${money(o.mortgage)} mortgage` : ''} · paid ${money(o.down)} · ${flow(o.cf)}/mo</div></div>
+            return `<div class="ba-offer"><div class="grow small">${esc(o.title)}<div class="muted">${money(o.offer)}${o.mortgage ? ` − ${money(o.mortgage)} mortgage` : ''} · paid ${money(o.down)} · ${flow(o.cf)}/mo</div>
+              <div class="muted">After: ${joinBits([`passive ${money(me.passive)} → ${money(me.passive - o.cf)}`, `payday ${money(me.payday - o.cf)}`])}</div></div>
               <button class="${net > o.down ? 'primary' : ''}" data-act="sell" data-sell="${c.id}" data-asset="${o.id}">Sell: ${money(net)}</button></div>`;
           })
           .join('');
@@ -419,13 +448,22 @@ function offerHtml(v, me) {
   const short = down - me.cash;
   const need = Math.ceil(short / 1000) * 1000;
   const neg = me.hasNegotiate ? `<label class="small ba-neg"><input type="checkbox" data-act="neg" ${draft.neg ? 'checked' : ''}> Use Negotiate: 25% off the down payment (${money(me.negotiated)})</label>` : '';
+  const fromSavings = short > 0 && me.fund >= need
+    ? `<p class="small">You’re ${money(short)} short. <button class="ba-link" data-act="borrowshort" data-withdraw="1" data-amount="${need}">Take ${money(need)} out of savings</button>
+        <span class="muted">${joinBits([`passive −${money((need / 1000) * me.fundYield)}/mo`, rollShift(me, -need)])}</span></p>`
+    : '';
   const borrow = short <= 0 ? '' : me.maxLoan >= need
-    ? `<p class="small">You’re ${money(short)} short. <button class="ba-link" data-act="borrowshort" data-amount="${need}">Borrow ${money(need)}</button></p>`
+    ? `<p class="small">You’re ${money(short)} short. <button class="ba-link" data-act="borrowshort" data-amount="${need}">Borrow ${money(need)}</button>
+        <span class="muted">for ${money(Math.round(need * me.bankRate))}/mo: with this deal, payday ${money(me.payday)} → <b class="${d.cf - Math.round(need * me.bankRate) < 0 ? 'bad' : ''}">${money(me.payday + d.cf - Math.round(need * me.bankRate))}</b></span></p>`
     : `<p class="small muted">You’re ${money(short)} short, and the bank will lend you only ${money(me.maxLoan)}.</p>`;
+  const per = down > 0 ? Math.round((d.cf * 1000) / down) : 0;
+  const compare = d.cf > 0 && down > 0 ? `<p class="small">Pays <b>${money(per)}/mo per $1,000</b> down. Savings pay ${money(me.fundYield)}${bestRepay(me) ? `; repaying your ${esc(bestRepay(me).name.toLowerCase())} saves ${money(bestRepay(me).saves)}` : ''}.</p>` : '';
+  const after = short > 0 ? '' : `<p class="small muted">After buying: ${joinBits([`cash ${money(me.cash - down)}`, `passive ${money(me.passive)} → <b>${money(me.passive + d.cf)}</b> of ${money(me.expenses)}`])}</p>`;
   return `<h3>${esc(v.sizes[d.size].name)}: ${esc(d.title)}</h3>
     <div class="ba-deal">${dealFacts(d)}</div>
     ${d.text ? `<p class="small muted">${esc(d.text)}</p>` : ''}
-    ${neg}${borrow}
+    ${compare}${after}
+    ${neg}${fromSavings}${borrow}
     <div class="row"><button class="primary big grow" data-act="buy" ${short > 0 ? 'disabled' : ''}>Buy: ${money(down)} down</button>
       <button class="big grow" data-act="passdeal">Pass</button></div>`;
 }
@@ -449,7 +487,8 @@ function stocksHtml(v, me) {
     panel = `<p class="small muted">${esc(t.name)} at ${money(t.price)}${t.dividend ? `, pays ${money(t.dividend)} a unit a month` : `; usually ${money(t.low)}–${money(t.high)}`}. ${h ? `You have ${count(h.qty)}, bought at about ${money(h.avg)}.` : ''}</p>
       ${open ? `${stepper('qty', draft.qty, { min: -(h?.qty || 0), max: maxBuy, steps })}
       <div class="row">${h ? `<button data-act="sellall">Sell all ${count(h.qty)}</button>` : ''}<span class="grow"></span>
-        <button class="primary" data-act="trade" ${draft.qty ? '' : 'disabled'}>${draft.qty >= 0 ? `Buy ${count(draft.qty)}` : `Sell ${count(-draft.qty)}`} for ${money(Math.abs(draft.qty) * t.price)}</button></div>` : ''}`;
+        <button class="primary" data-act="trade" ${draft.qty ? '' : 'disabled'}>${draft.qty >= 0 ? `Buy ${count(draft.qty)}` : `Sell ${count(-draft.qty)}`} for ${money(Math.abs(draft.qty) * t.price)}</button></div>
+      ${draft.qty ? `<p class="small muted">After: ${joinBits([`cash ${money(me.cash - draft.qty * t.price)}`, t.dividend && `dividends ${flow(draft.qty * t.dividend)}/mo`])}</p>` : ''}` : ''}`;
   }
   const how = v.marketOpen
     ? '<p class="small good">📈 The market is open: buy and sell as much as you like this turn.</p>'
@@ -485,8 +524,10 @@ function controls(v, me) {
     const f = c.finance;
     const cardRise = (short) => Math.max(10, Math.round((short * CARD_RATE) / 10) * 10);
     const onCard = (n) => {
-      const short = n - Math.max(0, me.cash);
-      return short > 0 ? `<small>${money(short)} on credit cards: +${money(cardRise(short))}/mo interest until you repay it</small>` : '';
+      const fromFund = Math.min(me.fund, Math.ceil(Math.max(0, n - me.cash) / 1000) * 1000);
+      const short = n - Math.max(0, me.cash) - fromFund;
+      const roll = rollShift(me, -fromFund, short > 0 ? cardRise(short) : 0);
+      return `${fromFund ? `<small>${money(fromFund)} from savings</small>` : ''}${short > 0 ? `<small>${money(short)} on credit cards: +${money(cardRise(short))}/mo interest until you repay it</small>` : ''}${roll ? `<small>${roll}</small>` : ''}`;
     };
     const head = c.kind === 'status'
       ? `<h3>${c.icon} Buy the ${esc(c.name.toLowerCase())}</h3><p class="muted small">${c.seller ? `Used, from ${esc(player(v, c.seller).name)}` : 'New'} · upkeep ${money(c.upkeep)} a month</p>`
@@ -509,7 +550,9 @@ function controls(v, me) {
 // A liability with a Repay link that opens a part-payment stepper under it.
 function debtRow(me, id, name, balance, d) {
   const open = draft.repay === id;
-  const line = `<div class="ba-kv"><span>${esc(name)}${d.left ? `<small class="muted"> · ${d.left} paydays left</small>` : ''}</span><b>${money(balance)}</b>
+  const per = id === 'bank' ? Math.round(1000 * me.bankRate) : repaySaves(me, d);
+  const pay = d.free ? '0% for now' : `${money(d.payment)}/mo`;
+  const line = `<div class="ba-kv"><span>${esc(name)}<small class="muted"> · ${pay}${d.left ? ` · ${d.left} paydays left` : ''}${per ? ` · repay $1,000: −${money(per)}/mo` : ''}</small></span><b>${money(balance)}</b>
     <button class="ba-link" data-act="repay" data-repay="${esc(id)}" ${me.cash < (id === 'bank' ? 1000 : 100) ? 'disabled' : ''}>${open ? 'Close' : 'Repay'}</button></div>`;
   if (!open) return line;
   const bank = id === 'bank';
@@ -521,7 +564,7 @@ function debtRow(me, id, name, balance, d) {
   const steps = bank ? [1000, 10000] : balance > 10000 ? [1000, 10000] : [100, 1000];
   return `${line}<div class="ba-repay">
     ${stepper('repayAmt', amt, { min: unit, max, steps })}
-    <p class="muted small">${amt >= balance ? 'Clears it' : `Leaves ${money(balance - amt)}`}: saves ${money(d.payment - after)} a month.</p>
+    <p class="muted small">${amt >= balance ? 'Clears it' : `Leaves ${money(balance - amt)}`}: saves ${money(d.payment - after)} a month. ${joinBits([`Payday ${money(me.payday)} → <b>${money(me.payday + d.payment - after)}</b>`, `cash ${money(me.cash - amt)}`, rollShift(me, 0, -(d.payment - after))])}</p>
     <div class="row"><button class="primary grow" data-act="repaydebt" ${amt > me.cash ? 'disabled' : ''}>Repay ${money(amt)}</button>
       ${amt < balance ? `<button class="grow" data-act="repayall" ${balance > me.cash ? 'disabled' : ''}>Pay off all: ${money(balance)}</button>` : ''}</div>
   </div>`;
@@ -560,18 +603,33 @@ function statementHtml(me) {
 
   const step = 1000;
   draft.loan = Math.max(step, draft.loan);
+  const interest = Math.round(draft.loan * me.bankRate);
   const bank = draft.bank
     ? `<div class="ba-bank"><p class="muted small">Borrow in $1,000s at ${Math.round(me.bankRate * 100)}% a month (up to ${money(me.maxLoan)} now). Repay it from Liabilities.</p>
         <div class="row">${stepper('loan', draft.loan, { min: step, steps: [1000, 10000] })}<span class="grow"></span>
-        <button data-act="borrow" ${draft.loan > me.maxLoan ? 'disabled' : ''}>Borrow</button></div></div>`
+        <button data-act="borrow" ${draft.loan > me.maxLoan ? 'disabled' : ''}>Borrow</button></div>
+        <p class="small muted">${joinBits([`Costs ${money(interest)}/mo`, `payday ${money(me.payday)} → <b class="${me.payday - interest < 0 ? 'bad' : ''}">${money(me.payday - interest)}</b>`, `cash ${money(me.cash + draft.loan)}`, rollShift(me, 0, interest)])}</p></div>`
     : '';
   draft.save = Math.max(step, draft.save || step);
   const savings = draft.savings
     ? `<div class="ba-bank"><p class="muted small">Each $1,000 saved pays ${money(me.fundYield)} a month, and you can take it out at $1,000 any time. If you run short, savings are used before the bank or the cards.</p>
         <div class="row">${stepper('save', draft.save, { min: step, steps: [1000, 10000] })}<span class="grow"></span>
         <button data-act="invest" ${draft.save > me.cash ? 'disabled' : ''}>Save</button>
-        <button data-act="withdraw" ${draft.save > me.fund ? 'disabled' : ''}>Take out</button></div></div>`
+        <button data-act="withdraw" ${draft.save > me.fund ? 'disabled' : ''}>Take out</button></div>
+        <p class="small muted">${joinBits([`Saving ${money(draft.save)}: passive +${money((draft.save / 1000) * me.fundYield)}/mo`, rollShift(me, draft.save)])}</p>
+        ${draft.save <= me.fund && rollShift(me, -draft.save) ? `<p class="small muted">Taking out ${money(draft.save)}: ${rollShift(me, -draft.save)}</p>` : ''}</div>`
     : '';
+  // What saving does for you, beside the Save button: only savings protect you from splurges.
+  const roll = rollNow(me);
+  const next = [...DISCIPLINE].reverse().find((d) => me.fund < d.months * me.expenses);
+  const toNext = next && Math.ceil((next.months * me.expenses - me.fund) / 1000) * 1000;
+  const spare = me.fund - Math.ceil((3 * me.expenses) / 1000) * 1000; // above what the best roll (2+) needs
+  const better = bestRepay(me);
+  const saveAdvice = [
+    `Splurges: only savings count (${Math.floor((me.fund / Math.max(1, me.expenses)) * 10) / 10} months of expenses): <b>${rollName(roll)}</b>.`,
+    roll === 2 ? `That’s the best roll: saving more only earns ${money(me.fundYield)}/mo per $1,000${spare >= 1000 ? `, and you have ${money(spare)} more than it needs` : ''}.` : `Save ${money(toNext)} more for ${next.need}+.`,
+    better && better.saves > me.fundYield && `Repaying your ${esc(better.name.toLowerCase())} saves ${money(better.saves)}/mo per $1,000.`,
+  ].filter(Boolean);
 
   return `<section class="panel ba-statement">
     <h4>Income</h4>${income.join('')}${line('Total income', money(me.income), 'total')}
@@ -581,14 +639,15 @@ function statementHtml(me) {
       <div><h4>Assets</h4>${assets.join('') || '<p class="muted small">None yet.</p>'}</div>
       <div><h4>Liabilities</h4>${liabilities.join('') || '<p class="muted small">None.</p>'}</div>
     </div>
-    <div class="row ba-bankrow"><span class="grow muted small">Savings: ${money(me.fundYield)}/mo per $1,000, safe</span>
-      <button class="ba-link" data-act="savings">${draft.savings ? 'Close' : 'Save'}</button></div>${savings}
-    <div class="row ba-bankrow"><span class="grow muted small">Bank: borrow up to ${money(me.maxLoan)}</span>
+    <div class="row ba-bankrow"><span class="grow muted small">Savings ${money(me.fund)}: earns ${money(me.fundYield)}/mo per $1,000, safe</span>
+      <button class="ba-link" data-act="savings">${draft.savings ? 'Close' : 'Save'}</button></div>
+    <p class="small muted ba-advice">${saveAdvice.join(' ')}</p>${savings}
+    <div class="row ba-bankrow"><span class="grow muted small">Bank: borrow up to ${money(me.maxLoan)} at ${money(Math.round(1000 * me.bankRate))}/mo per $1,000</span>
       <button class="ba-link" data-act="bank">${draft.bank ? 'Close' : 'Borrow'}</button></div>${bank}
   </section>`;
 }
 
-// Cash saved (in hand plus savings) as months of expenses, and the roll it buys to resist a splurge (same steps as the server).
+// Savings as months of expenses, and the roll they buy to resist a splurge (same steps as the server; cash in hand doesn't count).
 const DISCIPLINE = [
   { months: 3, need: 2 },
   { months: 2, need: 3 },
@@ -596,13 +655,13 @@ const DISCIPLINE = [
   { months: 0.5, need: 5 },
 ];
 function disciplineHtml(me) {
-  const saved = Math.max(0, me.cash) + me.fund;
+  const saved = me.fund;
   const months = saved / Math.max(1, me.expenses);
   const now = DISCIPLINE.find((d) => months >= d.months);
   const next = [...DISCIPLINE].reverse().find((d) => months < d.months);
   const shown = Math.floor(months * 10) / 10;
-  const hint = next ? ` · ${money(Math.ceil(next.months * me.expenses - saved))} more for ${next.need}+` : '';
-  return `<div class="ba-reserve small">🧘 ${shown} months saved${me.fund ? ' (cash + savings)' : ''}: ${now ? `resist splurges on <b>${now.need}+</b>` : 'no roll to resist splurges'}<span class="muted">${hint}</span></div>`;
+  const hint = next ? ` · save ${money(Math.ceil((next.months * me.expenses - saved) / 1000) * 1000)} more for ${next.need}+` : '';
+  return `<div class="ba-reserve small">🧘 ${shown} months in savings: ${now ? `resist splurges on <b>${now.need}+</b>` : 'no roll to resist splurges'}<span class="muted">${hint}</span></div>`;
 }
 
 export function renderSeat(el, ctx) {
@@ -711,7 +770,7 @@ export function renderSeat(el, ctx) {
     borrow: () => ctx.act({ type: 'borrow', amount: draft.loan }),
     invest: () => ctx.act({ type: 'invest', amount: draft.save }),
     withdraw: () => ctx.act({ type: 'withdraw', amount: draft.save }),
-    borrowshort: (b) => ctx.act({ type: 'borrow', amount: Number(b.dataset.amount) }),
+    borrowshort: (b) => ctx.act({ type: b.dataset.withdraw ? 'withdraw' : 'borrow', amount: Number(b.dataset.amount) }),
     scrap: send({ type: 'scrap' }),
     keep: send({ type: 'scrap', keep: true }),
   });
