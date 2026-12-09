@@ -209,3 +209,7 @@
 .ba-controls > h3:first-child { margin-top: 0; }
 .ba-card .ba-dealfoot { margin: 0 1em .6em; }
 .ba-advice { margin: 4px 0 0; }
+.ba-worth { margin-top: 2px; }
+.ba-worth b { font-variant-numeric: tabular-nums; }
+.ba-retire { margin: 8px 0; }
+.ba-payday b.bad { color: var(--bad); }

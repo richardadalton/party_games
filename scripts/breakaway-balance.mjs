@@ -28,6 +28,10 @@
 // Only savings resist splurges (cash in hand doesn't count): a little slower, still on target:
 //   cautious solo median 60 · balanced 58 · bold 57 · 4-player winner median 49 ·
 //   wins cautious 23% / balanced 25% / bold 27% of seats
+// Harbor Income Fund pays $36 a unit (was $15, which paid less than savings), net worth on screen, December 2026:
+//   cautious solo median 60 · balanced 57 · bold 55 · 4-player winner median 48 ·
+//   wins cautious 22% / balanced 26% / bold 28% of seats
+// ("Richest at" games are balanced separately: see RETIREE_CARDS in game.js.)
 import { setup, action, bot, BOT_STYLES, START_AGE } from '../games/breakaway/game.js';
 
 const N = Number(process.argv[2]) || 1000;

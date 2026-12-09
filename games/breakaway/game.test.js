@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setup, action, bot, hostAction, view, passive, expenses, payday, maxLoan, offerFor, tierOf, usedPrice, usedUpkeep, RESALES, SYMBOLS, disciplineNeed, JOBS, BETS, HAND_LIMIT, START_HAND, DECK, isKeeper, sizeOf } from './game.js';
+import { setup, action, bot, hostAction, view, worth, standings, hustlePay, passive, expenses, payday, maxLoan, offerFor, tierOf, usedPrice, usedUpkeep, RESALES, SYMBOLS, disciplineNeed, JOBS, BETS, HAND_LIMIT, START_HAND, DECK, isKeeper, sizeOf } from './game.js';
 
 const two = [{ id: 'p1', name: 'Ann' }, { id: 'p2', name: 'Bob' }];
 
@@ -22,6 +22,7 @@ function fresh(options, players = two) {
       { id: 'car', name: 'Car loan', balance: 4000, payment: 90 },
       { id: 'card', name: 'Credit cards', balance: 2200, payment: 70 },
     ];
+    p.home = 32000;
     p.cash = 5000;
     p.hand = [];
   }
@@ -787,21 +788,109 @@ test('savings fund: $1,000s in and out at any time, a safe passive income, cashe
   assert.ok(s.log.some((l) => l.includes('cashes in $1,000 of savings')));
 });
 
-test('a time limit ends the game with the closest player winning', () => {
-  const s = fresh({ rounds: 15 });
-  s.round = 15;
-  bob(s).assets.push({ id: 1, type: 'condo', title: 'Condo', price: 35000, down: 3000, cf: 100, mortgage: 32000 });
+test('net worth is marked to market: shares at today’s price, property at cost, the home, less all debts', () => {
+  const s = fresh();
+  const a = ann(s);
+  // $5,000 cash + $32,000 home − ($32,000 + $4,000 + $2,200) debts
+  assert.equal(worth(s, a).net, 5000 + 32000 - 38200);
+  a.fund = 2;
+  a.stocks.QLN = { qty: 100, paid: 1000 };
+  s.prices.QLN = 25;
+  a.assets.push({ id: 1, type: 'condo', title: 'Condo', price: 35000, down: 3000, cf: 100, mortgage: 32000 });
+  a.loan = 1000;
+  const w = worth(s, a);
+  assert.equal(w.shares, 2500);
+  assert.equal(w.net, 5000 + 2000 + 2500 + 35000 + 32000 - 32000 - 38200 - 1000);
+  s.prices.QLN = 5; // the market falls: so does net worth
+  assert.equal(worth(s, a).net, w.net - 2000);
+  assert.equal(view(s, 'p1').me.worth.net, w.net - 2000);
+  assert.equal(view(s).players[0].worth.shares, 500);
+});
+
+test('the game options: first to retirement by default, or richest at 65', () => {
+  assert.equal(setup(two).goal, 'first');
+  assert.equal(setup(two).rounds, 0);
+  const r = setup(two, { end: 'richest' });
+  assert.equal(r.goal, 'richest');
+  assert.equal(r.rounds, 41); // the round everyone is 65
+  assert.equal(setup(two, { end: 'richest', age: 50 }).rounds, 26);
+});
+
+test('richest at: retiring is a choice once passive income beats expenses, and ends your job', () => {
+  const s = fresh({ end: 'richest' });
+  const a = ann(s);
+  turn(s, a, quiet);
+  assert.throws(() => action(s, 'p1', { type: 'retire' }), /passive income beats/);
+  a.assets.push({ id: 1, type: 'business', title: 'Car wash', price: 150000, down: 30000, mortgage: 120000, cf: 1200 });
+  action(s, 'p1', { type: 'end' });
+  assert.notEqual(s.phase, 'over');
+  assert.equal(a.retiredAt, undefined); // still working: it's a choice
+  assert.equal(a.salary, 1900);
+  turn(s, bob(s), quiet);
+  action(s, 'p2', { type: 'end' });
+  turn(s, a, quiet);
+  action(s, 'p1', { type: 'retire' });
+  assert.equal(a.retiredAt, 26); // a year on
+  assert.equal(a.salary, 0);
+  assert.equal(a.tax, 0);
+  assert.equal(a.job, 'Retired barista');
+  assert.equal(payday(a), 1200 - (420 + 310 + 90 + 70));
+  assert.equal(hustlePay(a), 1000); // a side hustle pays on the old salary
+  action(s, 'p1', { type: 'end' });
+  turn(s, bob(s), quiet);
+  action(s, 'p2', { type: 'end' });
+  // A retiree can't be laid off, and gets one share trade a turn without a market card.
+  turn(s, a, [{ kind: 'laidoff' }, OPP]);
+  assert.equal(a.skip, 0);
+  assert.equal(view(s).freeTrade, true);
+  s.prices.QLN = 10;
+  action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 10 });
+  assert.equal(a.stocks.QLN.qty, 10);
+  // One trade a turn without a card; a market card opens it for more.
+  assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: -10 }), /one trade/);
+  const market = give(s, a, { kind: 'market' })[0];
+  action(s, 'p1', { type: 'play', card: market.id });
+  action(s, 'p1', { type: 'trade', sym: 'QLN', qty: -5 });
+  action(s, 'p1', { type: 'trade', sym: 'QLN', qty: -5 });
+  assert.equal(a.stocks.QLN, undefined);
+  // Someone still working still needs a market card.
+  action(s, 'p1', { type: 'end' });
+  turn(s, bob(s), quiet);
+  assert.equal(view(s).marketOpen, false);
+  assert.equal(view(s).freeTrade, false);
+  assert.throws(() => action(s, 'p2', { type: 'trade', sym: 'QLN', qty: 10 }), /market card/);
+});
+
+test('richest at: everyone still working retires at 65', () => {
+  const s = fresh({ end: 'richest', age: 75 });
+  s.round = 41; // 65
+  turn(s, ann(s), quiet);
+  assert.equal(ann(s).retiredAt, 65);
+  assert.equal(ann(s).salary, 0);
+  assert.notEqual(s.phase, 'over');
+});
+
+test('richest at: the game ends at that age and the highest net worth wins', () => {
+  const s = fresh({ end: 'richest', age: 40 });
+  s.round = s.rounds;
+  // Ann is closer to retiring (passive income), Bob is richer (cash).
+  ann(s).assets.push({ id: 1, type: 'condo', title: 'Condo', price: 35000, down: 3000, cf: 300, mortgage: 32000 });
+  bob(s).cash = 50000;
+  turn(s, ann(s), quiet);
+  action(s, 'p1', { type: 'end' });
   turn(s, bob(s), quiet);
   action(s, 'p2', { type: 'end' });
   assert.equal(s.phase, 'over');
-  assert.deepEqual(s.winners, ['p2']);
   assert.equal(s.endReason, 'time');
+  assert.deepEqual(s.winners, ['p2']);
+  assert.deepEqual(standings(s).map((p) => p.id), ['p2', 'p1']);
+  assert.ok(s.log.some((l) => l.includes('Bob is the richest')));
 });
 
 test('computer players finish whole games without getting stuck, and view() never changes state', () => {
   for (let g = 0; g < 30; g++) {
     const players = [1, 2, 3, 4].map((i) => ({ id: `b${i}`, name: `Bot ${i}`, bot: true }));
-    const s = setup(players, { goal: g % 2 ? 'all' : 'first', rounds: 40 });
+    const s = setup(players, g % 2 ? { end: 'richest', age: 55 } : {});
     let moves = 0;
     while (s.phase !== 'over') {
       let acted = false;

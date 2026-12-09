@@ -25,6 +25,24 @@ function rollShift(me, dFund, dExpenses = 0) {
   const worse = (now ?? 7) > (was ?? 7);
   return `<span class="${worse ? 'bad' : 'good'}">splurge roll ${rollName(was)} → ${rollName(now)}</span>`;
 }
+// The moment passive income beats expenses you retire and win ("First to retirement"), or may choose to retire
+// ("Richest at"). Anything that would get you there says so beside its button. '' if it wouldn't.
+function retireShift(me, dPassive, dExpenses = 0) {
+  if (me.retiredAt || me.canRetire || me.passive + dPassive <= me.expenses + dExpenses) return '';
+  return me.richest ? '<b class="good">you could retire</b>' : '<b class="good">you retire and win!</b>';
+}
+// "Richest at": payday once the salary (and its tax) stops.
+const retiredPayday = (me) => me.payday - me.salary + me.tax;
+function retireHtml(me) {
+  if (!me.richest || me.retiredAt) return '';
+  const after = retiredPayday(me);
+  const perks = 'Then you have time to watch the market: one share trade every turn without a market card (a market card still opens it for as many as you like)';
+  if (me.canRetire) {
+    return `<div class="ba-retire"><button class="big wide" data-act="retire">🏖️ Retire</button>
+      <p class="small muted">Your ${money(me.salary)} salary stops (and its ${money(me.tax)} tax): payday ${money(me.payday)} → <b>${money(after)}</b>. ${perks}. You can’t go back to work.</p></div>`;
+  }
+  return '';
+}
 const joinBits = (bits) => bits.filter(Boolean).join(' · ');
 // How much a $1,000 repayment takes off a debt's monthly payment (a bank loan saves its interest).
 const repaySaves = (me, d) => {
@@ -43,6 +61,10 @@ const nameOf = (v, id, viewerId) => (id === viewerId ? 'You' : esc(player(v, id)
 const COLORS = ['#f59e0b', '#38bdf8', '#f472b6', '#a3e635', '#c084fc', '#fb7185'];
 const colorOf = (v, id) => COLORS[v.players.findIndex((p) => p.id === id) % COLORS.length];
 const pct = (p) => Math.max(0, Math.min(100, Math.round((p.passive / Math.max(1, p.expenses)) * 100)));
+const richest = (v) => v.goal === 'richest';
+const lastAge = (v) => v.age - v.round + v.rounds;
+// Net worth with a short "what's in it" for the TV: shares are marked to today's prices.
+const worthHtml = (p) => `<b class="${p.worth.net < 0 ? 'bad' : ''}">${money(p.worth.net)}</b>`;
 const row = (k, val, cls = '') => `<div class="ba-kv ${cls}"><span>${k}</span><b>${val}</b></div>`;
 
 const TYPE = { house: 'house', condo: 'condo', plex: 'plex', apartment: 'apartment block', land: 'land', business: 'business', mall: 'strip mall' };
@@ -211,33 +233,47 @@ function status(v, viewerId) {
 }
 
 function finalHtml(v, viewerId) {
-  const why = { free: '', time: `Time’s up at ${v.age}: closest to retiring wins.`, bankrupt: 'Everyone went bankrupt.' }[v.endReason];
+  const rich = richest(v);
+  const why = { free: '', time: rich ? `Time’s up at ${v.age}: the richest wins.` : `Time’s up at ${v.age}: closest to retiring wins.`, bankrupt: 'Everyone went bankrupt.' }[v.endReason];
   const rows = v.standings
     .map((id, i) => {
       const p = player(v, id);
-      const tag = p.free ? `<span class="ba-tag free">Retired at ${p.retiredAt}</span>` : p.out ? '<span class="ba-tag out">Bankrupt</span>' : `<span class="muted">${pct(p)}% of the way</span>`;
-      return `<li class="${v.winners.includes(id) ? 'win' : ''}"><span class="rank">${i + 1}</span><span class="grow">${nameOf(v, id, viewerId)} ${tag}</span><b>${money(p.passive)}</b><span class="muted">/ ${money(p.expenses)}</span></li>`;
+      const tag = p.retiredAt ? `<span class="ba-tag free">Retired at ${p.retiredAt}</span>` : p.out ? '<span class="ba-tag out">Bankrupt</span>' : `<span class="muted">${pct(p)}% of the way</span>`;
+      const score = rich
+        ? `${worthHtml(p)}<span class="muted">passive ${money(p.passive)}</span>`
+        : `<b>${money(p.passive)}</b><span class="muted">/ ${money(p.expenses)} · worth ${money(p.worth.net)}</span>`;
+      return `<li class="${v.winners.includes(id) ? 'win' : ''}"><span class="rank">${i + 1}</span><span class="grow">${nameOf(v, id, viewerId)} ${tag}</span>${score}</li>`;
     })
     .join('');
-  const w = v.winners[0];
-  const title = !w ? 'Nobody wins' : w === viewerId ? `You retired at ${player(v, w).retiredAt}!` : player(v, w).retiredAt ? `${esc(player(v, w).name)} retires at ${player(v, w).retiredAt}!` : `${esc(player(v, w).name)} wins!`;
   return hero({
-    icon: '🏝️',
-    title,
+    icon: rich ? '💰' : '🏝️',
+    title: winnerTitle(v, viewerId, '!'),
     sub: why,
-    extra: `<ol class="ba-final">${rows}</ol><div class="muted small">Passive income / monthly expenses</div>`,
+    extra: `<ol class="ba-final">${rows}</ol><div class="muted small">${rich ? 'Net worth · passive income a month' : 'Passive income / monthly expenses · net worth'}</div>`,
   });
+}
+
+// "You retired at 47!", "Ann is the richest at 65: $1,234,000", ...
+function winnerTitle(v, viewerId, bang = '') {
+  const w = v.winners[0];
+  if (!w) return 'Nobody wins';
+  const p = player(v, w);
+  const you = w === viewerId;
+  if (richest(v)) return `${you ? 'You’re' : `${esc(p.name)} is`} the richest at ${v.age}: ${money(p.worth.net)}${bang}`;
+  if (p.retiredAt) return you ? `You retired at ${p.retiredAt}${bang}` : `${esc(p.name)} retires at ${p.retiredAt}${bang}`;
+  return you ? `You win${bang}` : `${esc(p.name)} wins${bang}`;
 }
 
 function playersHtml(v, viewerId) {
   return `<ul class="ba-players">${v.players
     .map((p) => {
-      const cls = [p.id === v.current && 'cur', p.free && 'free', p.out && 'out'].filter(Boolean).join(' ');
-      const flags = [p.free && `🏝️ Retired at ${p.retiredAt}`, p.out && 'Bankrupt', p.restarts && `💥 ${p.restarts > 1 ? `${p.restarts} fresh starts` : 'Fresh start'}`, p.skip && 'Laid off', p.charity && `🤝 ${p.charity}`, p.kids && '👶'.repeat(p.kids), ...p.toys.map((t) => `${t.icon}${t.wreck ? ' (worn out)' : ''}`)].filter(Boolean);
+      const cls = [p.id === v.current && 'cur', p.retiredAt && 'free', p.out && 'out'].filter(Boolean).join(' ');
+      const flags = [p.retiredAt && `🏝️ Retired at ${p.retiredAt}`, p.out && 'Bankrupt', p.restarts && `💥 ${p.restarts > 1 ? `${p.restarts} fresh starts` : 'Fresh start'}`, p.skip && 'Laid off', p.charity && `🤝 ${p.charity}`, p.kids && '👶'.repeat(p.kids), ...p.toys.map((t) => `${t.icon}${t.wreck ? ' (worn out)' : ''}`)].filter(Boolean);
       return `<li class="${cls}" style="--c:${colorOf(v, p.id)}">
         <div class="row"><i class="ba-token">${esc(p.name[0])}</i><b class="grow">${p.bot ? '🤖 ' : ''}${nameOf(v, p.id, viewerId)} <span class="muted small">${esc(p.job)}${p.bot && p.style ? ` · ${p.style}` : ''}</span></b><span class="ba-handsize" title="cards in hand">🂠 ${p.handSize}</span><span class="ba-cash">${money(p.cash)}</span></div>
         <div class="ba-bar"><i style="width:${pct(p)}%"></i></div>
         <div class="row small muted"><span class="grow">Passive ${money(p.passive)} / ${money(p.expenses)}</span><span>Payday ${money(p.payday)}</span></div>
+        <div class="row ba-worth"><span class="grow small muted">Net worth${p.worth.shares ? ` · shares ${money(p.worth.shares)}` : ''}</span>${worthHtml(p)}</div>
         ${flags.length ? `<div class="small">${flags.join(' · ')}</div>` : ''}
       </li>`;
     })
@@ -309,7 +345,8 @@ export function renderBoard(el, ctx) {
   const cur = v.current && player(v, v.current);
   const skip = ctx.isOwner && cur && !cur.bot ? `<button class="ba-skip" data-act="skip">Skip ${esc(cur.name)}</button>` : '';
   const again = v.phase === 'over' ? playAgain(ctx) : '';
-  const facts = `<span>Bank rate <b>${Math.round(v.bankRate * 100)}%</b></span><span>Age <b>${v.age}</b>${v.rounds ? `<span class="muted"> · stops at ${v.age - v.round + v.rounds}</span>` : ''}</span>`;
+  const goal = richest(v) ? `Richest at <b>${lastAge(v)}</b>` : '<b>First to retire</b>';
+  const facts = `<span>${goal}</span><span>Bank rate <b>${Math.round(v.bankRate * 100)}%</b></span><span>Age <b>${v.age}</b></span>`;
   el.innerHTML = `${boardHead(ctx, 'Breakaway', '', facts)}
     ${v.phase === 'over' ? finalHtml(v, null) : ''}
     <div class="ba-layout">
@@ -416,8 +453,8 @@ function handCardHtml(v, me, c, playing) {
     }
     case 'market':
       title = '📈 Market';
-      text = v.marketOpen ? 'The market is open: trade in Stocks below.' : 'Buy and sell any shares at today’s prices, for the rest of this turn.';
-      if (canPlay) acts = `<button class="primary" data-act="play" data-play="${c.id}">Open the market</button>`;
+      text = v.marketOpen ? 'The market is open: trade in Stocks below.' : `Buy and sell any shares at today’s prices, as many trades as you like, for the rest of this turn.${me.richest && me.retiredAt ? ' (Retired, you get one trade a turn without it.)' : ''}`;
+      if (canPlay && !v.marketOpen) acts = `<button class="primary" data-act="play" data-play="${c.id}">Open the market</button>`;
       break;
     case 'hustle':
       title = '💼 Side hustle';
@@ -458,7 +495,7 @@ function offerHtml(v, me) {
     : `<p class="small muted">You’re ${money(short)} short, and the bank will lend you only ${money(me.maxLoan)}.</p>`;
   const per = down > 0 ? Math.round((d.cf * 1000) / down) : 0;
   const compare = d.cf > 0 && down > 0 ? `<p class="small">Pays <b>${money(per)}/mo per $1,000</b> down. Savings pay ${money(me.fundYield)}${bestRepay(me) ? `; repaying your ${esc(bestRepay(me).name.toLowerCase())} saves ${money(bestRepay(me).saves)}` : ''}.</p>` : '';
-  const after = short > 0 ? '' : `<p class="small muted">After buying: ${joinBits([`cash ${money(me.cash - down)}`, `passive ${money(me.passive)} → <b>${money(me.passive + d.cf)}</b> of ${money(me.expenses)}`])}</p>`;
+  const after = short > 0 ? '' : `<p class="small muted">After buying: ${joinBits([`cash ${money(me.cash - down)}`, `passive ${money(me.passive)} → <b>${money(me.passive + d.cf)}</b> of ${money(me.expenses)}`, retireShift(me, d.cf)])}</p>`;
   return `<h3>${esc(v.sizes[d.size].name)}: ${esc(d.title)}</h3>
     <div class="ba-deal">${dealFacts(d)}</div>
     ${d.text ? `<p class="small muted">${esc(d.text)}</p>` : ''}
@@ -481,18 +518,21 @@ function stocksHtml(v, me) {
     const t = v.prices.find((x) => x.sym === sym);
     const h = me.stocks.find((x) => x.sym === sym);
     const steps = t.price >= 500 ? [1, 5] : [10, 100, 1000];
-    const open = v.marketOpen;
+    const open = v.marketOpen || (me.myTurn && v.freeTrade);
     const maxBuy = open ? Math.floor(me.cash / t.price) : 0;
     draft.qty = open ? Math.max(-(h?.qty || 0), Math.min(draft.qty, maxBuy)) : 0;
-    panel = `<p class="small muted">${esc(t.name)} at ${money(t.price)}${t.dividend ? `, pays ${money(t.dividend)} a unit a month` : `; usually ${money(t.low)}–${money(t.high)}`}. ${h ? `You have ${count(h.qty)}, bought at about ${money(h.avg)}.` : ''}</p>
+    panel = `<p class="small muted">${esc(t.name)} at ${money(t.price)}${t.dividend ? `, pays ${money(t.dividend)} a unit a month: <b>${((t.dividend / t.price) * 100).toFixed(1)}%</b> at today’s price, against ${((me.fundYield / 1000) * 100).toFixed(0)}% in savings. Its price moves (usually ${money(t.low)}–${money(t.high)}) and it doesn’t help you resist splurges` : `; usually ${money(t.low)}–${money(t.high)}`}. ${h ? `You have ${count(h.qty)}, bought at about ${money(h.avg)}.` : ''}</p>
       ${open ? `${stepper('qty', draft.qty, { min: -(h?.qty || 0), max: maxBuy, steps })}
       <div class="row">${h ? `<button data-act="sellall">Sell all ${count(h.qty)}</button>` : ''}<span class="grow"></span>
         <button class="primary" data-act="trade" ${draft.qty ? '' : 'disabled'}>${draft.qty >= 0 ? `Buy ${count(draft.qty)}` : `Sell ${count(-draft.qty)}`} for ${money(Math.abs(draft.qty) * t.price)}</button></div>
-      ${draft.qty ? `<p class="small muted">After: ${joinBits([`cash ${money(me.cash - draft.qty * t.price)}`, t.dividend && `dividends ${flow(draft.qty * t.dividend)}/mo`])}</p>` : ''}` : ''}`;
+      ${draft.qty ? `<p class="small muted">After: ${joinBits([`cash ${money(me.cash - draft.qty * t.price)}`, t.dividend && `dividends ${flow(draft.qty * t.dividend)}/mo`, t.dividend && retireShift(me, draft.qty * t.dividend)])}</p>` : ''}` : ''}`;
   }
+  const retiree = me.richest && me.retiredAt;
   const how = v.marketOpen
     ? '<p class="small good">📈 The market is open: buy and sell as much as you like this turn.</p>'
-    : '<p class="muted small">Prices move every turn. Play a market card to buy or sell.</p>';
+    : me.myTurn && v.freeTrade
+      ? '<p class="small good">📈 You’re retired: one trade this turn (one buy or one sell). A market card opens the market for as many as you like.</p>'
+      : `<p class="muted small">Prices move every turn. ${retiree ? 'You’ve made your one trade this turn: play a market card to trade more.' : 'Play a market card to buy or sell.'}</p>`;
   return `<h3>Stocks</h3>${how}<div class="ba-stocks">${list}</div>${panel}`;
 }
 
@@ -542,6 +582,7 @@ function controls(v, me) {
     const waiting = v.waiting.length ? `<p class="muted small">Waiting for ${v.waiting.map(esc).join(', ')}.</p>` : '';
     parts.push(handHtml(v, me, true));
     parts.push(stocksHtml(v, me));
+    parts.push(retireHtml(me));
     parts.push(`${waiting}<button class="primary big wide" data-act="end" ${over || v.waiting.length ? 'disabled' : ''}>End turn</button>`);
   }
   return parts.join('');
@@ -564,7 +605,7 @@ function debtRow(me, id, name, balance, d) {
   const steps = bank ? [1000, 10000] : balance > 10000 ? [1000, 10000] : [100, 1000];
   return `${line}<div class="ba-repay">
     ${stepper('repayAmt', amt, { min: unit, max, steps })}
-    <p class="muted small">${amt >= balance ? 'Clears it' : `Leaves ${money(balance - amt)}`}: saves ${money(d.payment - after)} a month. ${joinBits([`Payday ${money(me.payday)} → <b>${money(me.payday + d.payment - after)}</b>`, `cash ${money(me.cash - amt)}`, rollShift(me, 0, -(d.payment - after))])}</p>
+    <p class="muted small">${amt >= balance ? 'Clears it' : `Leaves ${money(balance - amt)}`}: saves ${money(d.payment - after)} a month. ${joinBits([`Payday ${money(me.payday)} → <b>${money(me.payday + d.payment - after)}</b>`, `cash ${money(me.cash - amt)}`, rollShift(me, 0, -(d.payment - after)), retireShift(me, 0, -(d.payment - after))])}</p>
     <div class="row"><button class="primary grow" data-act="repaydebt" ${amt > me.cash ? 'disabled' : ''}>Repay ${money(amt)}</button>
       ${amt < balance ? `<button class="grow" data-act="repayall" ${balance > me.cash ? 'disabled' : ''}>Pay off all: ${money(balance)}</button>` : ''}</div>
   </div>`;
@@ -589,10 +630,16 @@ function statementHtml(me) {
     ...me.toys.map((t) => line(`${t.icon} ${esc(t.name)} upkeep${t.wreck ? note('worn out') : ''}`, money(t.upkeep), 'bad')),
   ].filter(Boolean);
 
+  const gain = (s) => {
+    const g = Math.round(s.qty * (s.price - s.avg));
+    return g ? ` <span class="${g < 0 ? 'bad' : 'good'}">${flow(g)}</span>` : '';
+  };
   const assets = [
+    line('Cash', money(me.cash)),
     me.fund && line(`Savings fund${note('safe, cash it in any time')}`, money(me.fund)),
-    ...me.stocks.map((s) => line(`${count(s.qty)} ${s.sym}${note(`@ ${money(s.avg)}`)}`, money(s.qty * s.avg))),
-    ...me.assets.map((a) => line(esc(a.title), money(a.price))),
+    ...me.stocks.map((s) => line(`${count(s.qty)} ${s.sym}${note(`${money(s.price)} today, paid ${money(s.avg)}${gain(s)}`)}`, money(s.qty * s.price))),
+    me.home && line(`Your home${note('worth what you borrowed for it')}`, money(me.home)),
+    ...me.assets.map((a) => line(`${esc(a.title)}${note('price paid')}`, money(a.price))),
     ...me.toys.map((t) => line(`${t.icon} ${esc(t.name)}${note(t.wreck ? 'worn out' : 'only sold when someone has to buy one')}`, '—')),
   ].filter(Boolean);
   const liabilities = [
@@ -616,7 +663,7 @@ function statementHtml(me) {
         <div class="row">${stepper('save', draft.save, { min: step, steps: [1000, 10000] })}<span class="grow"></span>
         <button data-act="invest" ${draft.save > me.cash ? 'disabled' : ''}>Save</button>
         <button data-act="withdraw" ${draft.save > me.fund ? 'disabled' : ''}>Take out</button></div>
-        <p class="small muted">${joinBits([`Saving ${money(draft.save)}: passive +${money((draft.save / 1000) * me.fundYield)}/mo`, rollShift(me, draft.save)])}</p>
+        <p class="small muted">${joinBits([`Saving ${money(draft.save)}: passive +${money((draft.save / 1000) * me.fundYield)}/mo`, rollShift(me, draft.save), retireShift(me, (draft.save / 1000) * me.fundYield)])}</p>
         ${draft.save <= me.fund && rollShift(me, -draft.save) ? `<p class="small muted">Taking out ${money(draft.save)}: ${rollShift(me, -draft.save)}</p>` : ''}</div>`
     : '';
   // What saving does for you, beside the Save button: only savings protect you from splurges.
@@ -639,6 +686,11 @@ function statementHtml(me) {
       <div><h4>Assets</h4>${assets.join('') || '<p class="muted small">None yet.</p>'}</div>
       <div><h4>Liabilities</h4>${liabilities.join('') || '<p class="muted small">None.</p>'}</div>
     </div>
+    <div class="ba-cols">
+      <div>${line('Total assets', money(me.worth.net + me.worth.owed), 'total')}</div>
+      <div>${line('Total liabilities', money(me.worth.owed), 'total')}</div>
+    </div>
+    <div class="ba-payday"><span>Net worth</span><b class="${me.worth.net < 0 ? 'bad' : ''}">${money(me.worth.net)}</b></div>
     <div class="row ba-bankrow"><span class="grow muted small">Savings ${money(me.fund)}: earns ${money(me.fundYield)}/mo per $1,000, safe</span>
       <button class="ba-link" data-act="savings">${draft.savings ? 'Close' : 'Save'}</button></div>
     <p class="small muted ba-advice">${saveAdvice.join(' ')}</p>${savings}
@@ -673,7 +725,7 @@ export function renderSeat(el, ctx) {
   const flags = [
     me.out && 'Bankrupt',
     me.restarts && `💥 Starting over${me.restarts > 1 ? ` (${me.restarts}×)` : ''}`,
-    me.free && `🏝️ Retired at ${me.retiredAt}`,
+    me.retiredAt && `🏝️ Retired at ${me.retiredAt}`,
     me.skip && 'Laid off: misses the next turn',
   ].filter(Boolean);
   const head = `<section class="panel ba-me" style="--c:${colorOf(v, me.id)}">
@@ -682,16 +734,16 @@ export function renderSeat(el, ctx) {
       <div class="ba-cashbox"><small>Cash</small><b>${money(me.cash)}</b></div></div>
     <div class="ba-bar big"><i style="width:${pct(me)}%"></i></div>
     <div class="row small"><span class="grow">Passive <b>${money(me.passive)}</b> of <b>${money(me.expenses)}</b></span>
-      <span class="muted">${me.free ? 'You’re free!' : `${money(me.expenses - me.passive + 1)} to go`}</span></div>
+      <span class="muted">${me.retiredAt ? (me.richest ? 'Retired: no salary' : 'You’re free!') : me.canRetire ? 'You can retire' : `${money(me.expenses - me.passive + 1)} to go`}</span></div>
+    ${me.richest && !me.retiredAt ? `<div class="small muted">You must retire at ${me.retireAge} (in ${me.retireAge - v.age} years): payday then <b class="${retiredPayday(me) < 0 ? 'bad' : ''}">${money(retiredPayday(me))}</b> at today’s numbers</div>` : ''}
+    <div class="row small"><span class="grow">Net worth ${worthHtml(me)}${me.worth.shares ? ` <span class="muted">· shares at today’s prices ${money(me.worth.shares)}</span>` : ''}</span>
+      <span class="muted">${richest(v) ? `Richest at ${lastAge(v)} wins` : 'First to retire wins'}</span></div>
     ${disciplineHtml(me)}
   </section>`;
 
   let top;
   if (over) {
-    const w = v.winners[0];
-    const r = w && player(v, w).retiredAt;
-    const title = !w ? 'Nobody wins' : w === ctx.playerId ? (r ? `You retired at ${r}!` : 'You win!') : r ? `${esc(player(v, w).name)} retires at ${r}` : `${esc(player(v, w).name)} wins`;
-    top = `<section class="panel ba-controls"><h3>${title}</h3>${playAgain(ctx)}</section>`;
+    top = `<section class="panel ba-controls"><h3>${winnerTitle(v, ctx.playerId)}</h3>${playAgain(ctx)}</section>`;
   } else {
     const ctl = me.out ? '' : controls(v, me);
     const cur = player(v, v.current);
@@ -772,6 +824,7 @@ export function renderSeat(el, ctx) {
     withdraw: () => ctx.act({ type: 'withdraw', amount: draft.save }),
     borrowshort: (b) => ctx.act({ type: b.dataset.withdraw ? 'withdraw' : 'borrow', amount: Number(b.dataset.amount) }),
     scrap: send({ type: 'scrap' }),
+    retire: send({ type: 'retire' }),
     keep: send({ type: 'scrap', keep: true }),
   });
 }
