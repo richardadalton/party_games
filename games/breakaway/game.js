@@ -76,6 +76,8 @@ export const meta = {
 export const HAND_LIMIT = 6;
 // "Richest at" games: when work ends, and what retirees get for their time.
 export const RETIRE_AGE = 65;
+// From 65 your children are grown: they cost nothing, and no more babies.
+export const GROWN_AGE = 65;
 // Retirees have time to watch the market: one share trade a turn (one buy or one sell) without a market card; a market
 // card still opens it for as many as they like. Balanced by simulation (December 2026), 4-player games, two players
 // retiring as soon as they could against two working to 65:
@@ -454,7 +456,7 @@ function splurgeCard(theme, p) {
   const tier = tierOf(p);
   const v = theme.tiers[tier];
   const c = { kind: 'splurge', title: v.title, amount: v.amount, perChild: v.perChild, text: v.text, tier, tierName: TIERS[tier].name };
-  c.cost = c.amount + (c.perChild || 0) * p.kids;
+  c.cost = c.amount + (c.perChild || 0) * kidsAtHome(p);
   if (v.down != null) c.finance = financeOffer(p, v.down, c.cost - v.down, `${v.title} loan`);
   return c;
 }
@@ -505,7 +507,9 @@ export const fundIncome = (p) => (p.fund || 0) * FUND_YIELD;
 export const passive = (p) => sumOf(p.assets, (a) => a.cf) + sumOf(Object.entries(p.stocks), ([sym, h]) => h.qty * (STOCKS[sym].dividend || 0)) + fundIncome(p);
 export const income = (p) => p.salary + passive(p);
 export const upkeep = (p) => sumOf(p.toys, (t) => t.upkeep);
-export const expenses = (p) => p.tax + p.other + p.kids * p.perChild + sumOf(p.debts, due) + bankInterest(p.loan, rateOf(p)) + upkeep(p);
+// Children cost money until they're grown (see GROWN_AGE).
+export const kidsAtHome = (p) => (p.grown ? 0 : p.kids);
+export const expenses = (p) => p.tax + p.other + kidsAtHome(p) * p.perChild + sumOf(p.debts, due) + bankInterest(p.loan, rateOf(p)) + upkeep(p);
 export const payday = (p) => income(p) - expenses(p);
 const pctOf = (r) => `${Math.round(r * 100)}%`;
 // Still taking turns. (In a "Richest at" game retired players play on, so they're never `free`, only `retiredAt`.)
@@ -751,7 +755,7 @@ function happen(s, p, c) {
         s.phase = 'splurge';
         return true;
       }
-      note(s, sc.cost ? `Splurge: ${sc.title}. ${p.name} pays ${money(sc.cost)}.` : `Splurge: ${sc.title}. ${p.name} has no children, so pays nothing.`);
+      note(s, sc.cost ? `Splurge: ${sc.title}. ${p.name} pays ${money(sc.cost)}.` : `Splurge: ${sc.title}. ${p.name} has no children at home, so pays nothing.`);
       payOrCharge(s, p, sc.cost);
       return false;
     }
@@ -812,7 +816,9 @@ function happen(s, p, c) {
       return false;
     case 'baby':
       s.card = { ...c, by: p.id };
-      if (p.kids < 3) {
+      if (p.grown) {
+        note(s, `A new baby in the family: ${p.name}’s first grandchild! It costs them nothing.`);
+      } else if (p.kids < 3) {
         p.kids += 1;
         note(s, `${p.name} has a new baby! Expenses go up ${money(p.perChild)} a month.`);
       } else {
@@ -858,6 +864,13 @@ function nextTurn(s) {
     i = (i + 1) % n;
     if (i === 0) {
       s.round += 1;
+      if (ageAt(s.round) >= GROWN_AGE) {
+        for (const q of s.players) {
+          if (q.grown) continue;
+          q.grown = true;
+          if (q.kids) note(s, `${q.name}’s children are grown and gone: ${money(q.kids * q.perChild)} a month less to pay.`);
+        }
+      }
       if (s.rounds && s.round > s.rounds) return finish(s, 'time');
     }
     const p = s.players[i];
@@ -1653,6 +1666,7 @@ function publicPlayer(s, p) {
     expenses: expenses(p),
     payday: payday(p),
     kids: p.kids,
+    grown: !!p.grown,
     charity: p.charity,
     skip: p.skip,
     free: p.free,

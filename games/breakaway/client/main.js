@@ -63,7 +63,7 @@ const colorOf = (v, id) => COLORS[v.players.findIndex((p) => p.id === id) % COLO
 const pct = (p) => Math.max(0, Math.min(100, Math.round((p.passive / Math.max(1, p.expenses)) * 100)));
 const richest = (v) => v.goal === 'richest';
 const lastAge = (v) => v.age - v.round + v.rounds;
-// Net worth with a short "what's in it" for the TV: shares are marked to today's prices.
+// Net worth (shares in it are marked to today's prices).
 const worthHtml = (p) => `<b class="${p.worth.net < 0 ? 'bad' : ''}">${money(p.worth.net)}</b>`;
 const row = (k, val, cls = '') => `<div class="ba-kv ${cls}"><span>${k}</span><b>${val}</b></div>`;
 
@@ -268,12 +268,12 @@ function playersHtml(v, viewerId) {
   return `<ul class="ba-players">${v.players
     .map((p) => {
       const cls = [p.id === v.current && 'cur', p.retiredAt && 'free', p.out && 'out'].filter(Boolean).join(' ');
-      const flags = [p.retiredAt && `🏝️ Retired at ${p.retiredAt}`, p.out && 'Bankrupt', p.restarts && `💥 ${p.restarts > 1 ? `${p.restarts} fresh starts` : 'Fresh start'}`, p.skip && 'Laid off', p.charity && `🤝 ${p.charity}`, p.kids && '👶'.repeat(p.kids), ...p.toys.map((t) => `${t.icon}${t.wreck ? ' (worn out)' : ''}`)].filter(Boolean);
+      const flags = [p.retiredAt && `🏝️ Retired at ${p.retiredAt}`, p.out && 'Bankrupt', p.restarts && `💥 ${p.restarts > 1 ? `${p.restarts} fresh starts` : 'Fresh start'}`, p.skip && 'Laid off', p.charity && `🤝 ${p.charity}`, p.kids && !p.grown && '👶'.repeat(p.kids), ...p.toys.map((t) => `${t.icon}${t.wreck ? ' (worn out)' : ''}`)].filter(Boolean);
       return `<li class="${cls}" style="--c:${colorOf(v, p.id)}">
         <div class="row"><i class="ba-token">${esc(p.name[0])}</i><b class="grow">${p.bot ? '🤖 ' : ''}${nameOf(v, p.id, viewerId)} <span class="muted small">${esc(p.job)}${p.bot && p.style ? ` · ${p.style}` : ''}</span></b><span class="ba-handsize" title="cards in hand">🂠 ${p.handSize}</span><span class="ba-cash">${money(p.cash)}</span></div>
         <div class="ba-bar"><i style="width:${pct(p)}%"></i></div>
         <div class="row small muted"><span class="grow">Passive ${money(p.passive)} / ${money(p.expenses)}</span><span>Payday ${money(p.payday)}</span></div>
-        <div class="row ba-worth"><span class="grow small muted">Net worth${p.worth.shares ? ` · shares ${money(p.worth.shares)}` : ''}</span>${worthHtml(p)}</div>
+        <div class="row ba-worth"><span class="grow small muted">Net worth</span>${worthHtml(p)}</div>
         ${flags.length ? `<div class="small">${flags.join(' · ')}</div>` : ''}
       </li>`;
     })
@@ -624,7 +624,7 @@ function statementHtml(me) {
   const expenses = [
     line('Taxes', money(me.tax)),
     line('Living costs', money(me.other)),
-    me.kids && line(`Children${note(`${me.kids} × ${money(me.perChild)}`)}`, money(me.kids * me.perChild)),
+    me.kids && !me.grown && line(`Children${note(`${me.kids} × ${money(me.perChild)}`)}`, money(me.kids * me.perChild)),
     ...me.debts.map((d) => line(`${esc(d.name)}${d.left ? note(`${d.left} more`) : ''}${d.free ? note(`0% for ${d.free} more payday${d.free > 1 ? 's' : ''}`) : ''}`, money(d.free ? 0 : d.payment))),
     me.loan && line('Bank loan', money(me.loan * me.bankRate)),
     ...me.toys.map((t) => line(`${t.icon} ${esc(t.name)} upkeep${t.wreck ? note('worn out') : ''}`, money(t.upkeep), 'bad')),
@@ -736,7 +736,7 @@ export function renderSeat(el, ctx) {
     <div class="row small"><span class="grow">Passive <b>${money(me.passive)}</b> of <b>${money(me.expenses)}</b></span>
       <span class="muted">${me.retiredAt ? (me.richest ? 'Retired: no salary' : 'You’re free!') : me.canRetire ? 'You can retire' : `${money(me.expenses - me.passive + 1)} to go`}</span></div>
     ${me.richest && !me.retiredAt ? `<div class="small muted">You must retire at ${me.retireAge} (in ${me.retireAge - v.age} years): payday then <b class="${retiredPayday(me) < 0 ? 'bad' : ''}">${money(retiredPayday(me))}</b> at today’s numbers</div>` : ''}
-    <div class="row small"><span class="grow">Net worth ${worthHtml(me)}${me.worth.shares ? ` <span class="muted">· shares at today’s prices ${money(me.worth.shares)}</span>` : ''}</span>
+    <div class="row small"><span class="grow">Net worth ${worthHtml(me)}</span>
       <span class="muted">${richest(v) ? `Richest at ${lastAge(v)} wins` : 'First to retire wins'}</span></div>
     ${disciplineHtml(me)}
   </section>`;

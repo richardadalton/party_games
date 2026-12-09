@@ -861,6 +861,22 @@ test('richest at: retiring is a choice once passive income beats expenses, and e
   assert.throws(() => action(s, 'p2', { type: 'trade', sym: 'QLN', qty: 10 }), /market card/);
 });
 
+test('from 65 children are grown: they cost nothing, and a new baby is a grandchild', () => {
+  const s = fresh({ end: 'richest', age: 75 });
+  const a = ann(s);
+  a.kids = 2;
+  const before = expenses(a);
+  s.round = 40; // 64
+  turn(s, a, quiet);
+  action(s, 'p1', { type: 'end' });
+  turn(s, bob(s), quiet);
+  action(s, 'p2', { type: 'end' }); // a new round: everyone is 65
+  assert.equal(expenses(a), before - 2 * a.perChild);
+  turn(s, bob(s), [{ kind: 'baby' }, OPP]);
+  assert.equal(bob(s).kids, 0);
+  assert.ok(s.log.some((l) => l.includes('grandchild')));
+});
+
 test('richest at: everyone still working retires at 65', () => {
   const s = fresh({ end: 'richest', age: 75 });
   s.round = 41; // 65
