@@ -32,17 +32,20 @@
 //   cautious solo median 60 · balanced 57 · bold 55 · 4-player winner median 48 ·
 //   wins cautious 22% / balanced 26% / bold 28% of seats
 // ("Richest at" games are balanced separately: see RETIREE_CARDS in game.js.)
-import { setup, action, bot, BOT_STYLES, START_AGE } from '../games/breakaway/game.js';
+import { setup, action, bot, BOT_STYLES, START_AGE, JOBS } from '../games/breakaway/game.js';
 
 const N = Number(process.argv[2]) || 1000;
+const RICH_AGE = Number(process.env.BA_RICH_AGE) || 85; // "Richest at" age for section C
 const MAX_ROUNDS = 80; // give up on a solo game at 104
 
 // Casino long shots that came in, per game: who won them (Boxcars or Jackpot).
 let bigWins = [];
-function play(styles) {
+function play(styles, options = {}) {
   bigWins = [];
   const players = styles.map((style, i) => ({ id: `p${i}`, name: `P${i}`, bot: true, style }));
-  const s = setup(players, {});
+  const s = setup(players, options);
+  if (options.end) s.rounds = RICH_AGE - START_AGE + 1; // any age, not just the lobby's choices
+  s.startJobs = s.players.map((p) => p.job); // a bankruptcy changes the job: count the one they were dealt
   while (s.phase !== 'over' && s.round <= MAX_ROUNDS) {
     let acted = false;
     for (const p of players) {
@@ -91,6 +94,14 @@ for (const style of BOT_STYLES) {
 // B. Four players with random styles, as in a real game with computer players.
 console.log('\nB. Four players, random styles (a real game)');
 const seats = Object.fromEntries(BOT_STYLES.map((st) => [st, { seats: 0, wins: 0, bust: 0, winAges: [] }]));
+const jobSeats = {}; // job dealt -> { seats, wins }, per game type
+const countJobs = (type, s, w) => {
+  s.players.forEach((p, i) => {
+    const t = ((jobSeats[s.startJobs[i]] ||= {})[type] ||= { seats: 0, wins: 0 });
+    t.seats++;
+    if (p === w) t.wins++;
+  });
+};
 const length = [];
 let comebacks = 0;
 let anyBust = 0;
@@ -107,6 +118,7 @@ for (let g = 0; g < N; g++) {
   if (bigWins.length) casinoGames++;
   if (w && bigWins.includes(w.name)) casinoWon++;
   if (s.players.some((p) => p.restarts)) anyBust++;
+  countJobs('first', s, w);
   for (const p of s.players) {
     const t = seats[p.style];
     t.seats++;
@@ -122,4 +134,18 @@ console.log(`  games with a bankruptcy: ${pct(anyBust, N)} · won after a bankru
 console.log(`  games with a casino long shot coming in: ${pct(casinoGames, N)} · won by someone who hit one: ${pct(casinoWon, N)}`);
 for (const [style, t] of Object.entries(seats)) {
   console.log(`  ${style.padEnd(9)} wins ${pct(t.wins, t.seats)} of seats (fair share 25%) · bankrupt ${pct(t.bust, t.seats)} · retires at ${t.winAges.length ? mean(t.winAges).toFixed(1) : 'n/a'} when winning`);
+}
+
+// C. Each job's share of wins (fair share 25%), in a race and in "Richest at" (85, or BA_RICH_AGE=75 to try another age).
+console.log(`\nC. Wins by the job each player was dealt (fair share 25%)`);
+for (let g = 0; g < N; g++) {
+  const styles = Array.from({ length: 4 }, () => BOT_STYLES[Math.floor(Math.random() * BOT_STYLES.length)]);
+  const s = play(styles, { end: 85 });
+  countJobs('richest', s, s.players.find((p) => s.winners.includes(p.id)));
+}
+console.log(`  ${'job'.padEnd(18)} first to retire   richest at ${RICH_AGE}`);
+for (const j of JOBS) {
+  const f = jobSeats[j.job]?.first || { seats: 0, wins: 0 };
+  const r = jobSeats[j.job]?.richest || { seats: 0, wins: 0 };
+  console.log(`  ${j.job.padEnd(18)} ${pct(f.wins, f.seats).padStart(4)} of ${String(f.seats).padEnd(6)}   ${pct(r.wins, r.seats).padStart(4)} of ${r.seats}`);
 }

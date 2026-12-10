@@ -62,7 +62,7 @@ const COLORS = ['#f59e0b', '#38bdf8', '#f472b6', '#a3e635', '#c084fc', '#fb7185'
 const colorOf = (v, id) => COLORS[v.players.findIndex((p) => p.id === id) % COLORS.length];
 const pct = (p) => Math.max(0, Math.min(100, Math.round((p.passive / Math.max(1, p.expenses)) * 100)));
 const richest = (v) => v.goal === 'richest';
-const lastAge = (v) => v.age - v.round + v.rounds;
+const lastAge = (v) => v.endAge;
 // Net worth (shares in it are marked to today's prices).
 const worthHtml = (p) => `<b class="${p.worth.net < 0 ? 'bad' : ''}">${money(p.worth.net)}</b>`;
 const row = (k, val, cls = '') => `<div class="ba-kv ${cls}"><span>${k}</span><b>${val}</b></div>`;
@@ -735,7 +735,7 @@ export function renderSeat(el, ctx) {
     <div class="ba-bar big"><i style="width:${pct(me)}%"></i></div>
     <div class="row small"><span class="grow">Passive <b>${money(me.passive)}</b> of <b>${money(me.expenses)}</b></span>
       <span class="muted">${me.retiredAt ? (me.richest ? 'Retired: no salary' : 'You’re free!') : me.canRetire ? 'You can retire' : `${money(me.expenses - me.passive + 1)} to go`}</span></div>
-    ${me.richest && !me.retiredAt ? `<div class="small muted">You must retire at ${me.retireAge} (in ${me.retireAge - v.age} years): payday then <b class="${retiredPayday(me) < 0 ? 'bad' : ''}">${money(retiredPayday(me))}</b> at today’s numbers</div>` : ''}
+    ${me.retireAge && !me.retiredAt ? `<div class="small muted">You must retire at ${me.retireAge} (in ${me.retireAge - v.age} years): payday then <b class="${retiredPayday(me) < 0 ? 'bad' : ''}">${money(retiredPayday(me))}</b> at today’s numbers</div>` : ''}
     <div class="row small"><span class="grow">Net worth ${worthHtml(me)}</span>
       <span class="muted">${richest(v) ? `Richest at ${lastAge(v)} wins` : 'First to retire wins'}</span></div>
     ${disciplineHtml(me)}

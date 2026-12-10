@@ -816,7 +816,20 @@ test('the game options: first to retirement by default, or richest at an age', (
   const r = setup(two, { end: 85 });
   assert.equal(r.goal, 'richest');
   assert.equal(r.rounds, 61); // the round everyone is 85
-  assert.equal(setup(two, { end: 65 }).goal, 'first'); // not a choice any more
+  assert.equal(setup(two, { end: 75 }).rounds, 51);
+  assert.equal(setup(two, { end: 65 }).rounds, 41);
+  assert.equal(setup(two, { end: 55 }).goal, 'first'); // not a choice
+});
+
+test('richest at 65: nobody is forced to retire on the last turn, so the last payday still comes', () => {
+  const s = fresh({ end: 65 });
+  s.round = s.rounds; // 65
+  const salary = ann(s).salary;
+  turn(s, ann(s), quiet);
+  assert.ok(!ann(s).retiredAt);
+  assert.equal(ann(s).salary, salary);
+  assert.equal(view(s, 'p1').me.retireAge, null);
+  assert.equal(view(fresh({ end: 75 }), 'p1').me.retireAge, 65);
 });
 
 test('richest at: retiring is a choice once passive income beats expenses, and ends your job', () => {
@@ -901,6 +914,8 @@ test('richest at: the game ends at that age and the highest net worth wins', () 
   action(s, 'p2', { type: 'end' });
   assert.equal(s.phase, 'over');
   assert.equal(s.endReason, 'time');
+  assert.equal(view(s).age, 85); // not 86: the game ended after the turn at 85
+  assert.equal(view(s).endAge, 85);
   assert.deepEqual(s.winners, ['p2']);
   assert.deepEqual(standings(s).map((p) => p.id), ['p2', 'p1']);
   assert.ok(s.log.some((l) => l.includes('Bob is the richest')));

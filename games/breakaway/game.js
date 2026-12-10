@@ -63,6 +63,8 @@ export const meta = {
       default: 0,
       choices: [
         { value: 0, label: 'First to retirement: the first to retire wins' },
+        { value: 65, label: 'Richest at 65: the highest net worth wins' },
+        { value: 75, label: 'Richest at 75: the highest net worth wins' },
         { value: 85, label: 'Richest at 85: the highest net worth wins' },
       ],
     },
@@ -72,6 +74,8 @@ export const meta = {
 export const HAND_LIMIT = 6;
 // "Richest at" games: when work ends, and what retirees get for their time.
 export const RETIRE_AGE = 65;
+// Workers have to retire at 65 in a "Richest at" game that goes on past it (not in "Richest at 65", which ends there).
+const mustRetire = (s) => s.goal === 'richest' && START_AGE + s.rounds - 1 > RETIRE_AGE;
 // From 65 your children are grown: they cost nothing, and no more babies.
 export const GROWN_AGE = 65;
 // Retirees have time to watch the market: one share trade a turn (one buy or one sell) without a market card; a market
@@ -95,21 +99,41 @@ export const roundsTo = (age) => age - START_AGE + 1;
 // Payments are monthly. Liabilities: home mortgage, car loan, credit cards, student loan.
 
 // Jobs are balanced on payday as a share of expenses (about 55–60%), which is what sets how long retiring takes.
+// Still, deals are the same size for everyone, so low earners win races (barista 42%, surgeon 8%) and high earners
+// win "Richest at 85" (surgeon 45%, barista 13%): see section C of scripts/breakaway-balance.mjs.
 export const JOBS = [
   { job: 'Barista', salary: 1900, tax: 290, other: 420, perChild: 110, savings: 700,
     debts: { home: [32000, 310], car: [4000, 90], card: [2200, 70] } },
+  { job: 'Retail assistant', salary: 2100, tax: 320, other: 535, perChild: 120, savings: 600,
+    debts: { home: [34000, 330], car: [4500, 95], card: [2400, 75] } },
   { job: 'Delivery driver', salary: 2500, tax: 420, other: 600, perChild: 140, savings: 500,
     debts: { home: [38000, 380], car: [6500, 130], card: [2600, 80] } },
+  { job: 'Chef', salary: 2900, tax: 460, other: 746, perChild: 160, savings: 600,
+    debts: { home: [48000, 470], car: [5500, 110], card: [2800, 85] } },
   { job: 'Teacher', salary: 3400, tax: 590, other: 780, perChild: 180, savings: 400,
     debts: { home: [52000, 520], car: [5000, 100], card: [3000, 90], student: [14000, 70] } },
+  { job: 'Mechanic', salary: 3800, tax: 680, other: 882, perChild: 200, savings: 700,
+    debts: { home: [66000, 640], car: [7500, 150], card: [3200, 100] } },
+  { job: 'Police officer', salary: 4100, tax: 780, other: 905, perChild: 220, savings: 600,
+    debts: { home: [72000, 700], car: [8000, 160], card: [3400, 100] } },
   { job: 'Electrician', salary: 4300, tax: 830, other: 930, perChild: 230, savings: 800,
     debts: { home: [74000, 720], car: [9000, 170], card: [4000, 120] } },
+  { job: 'Plumber', salary: 4600, tax: 870, other: 988, perChild: 240, savings: 900,
+    debts: { home: [84000, 820], car: [9500, 180], card: [3800, 110] } },
   { job: 'Nurse', salary: 4900, tax: 980, other: 930, perChild: 260, savings: 500,
     debts: { home: [82000, 860], car: [8000, 160], card: [3500, 110], student: [16000, 120] } },
+  { job: 'Accountant', salary: 5800, tax: 1280, other: 1002, perChild: 300, savings: 800,
+    debts: { home: [100000, 950], car: [11000, 220], card: [4500, 140], student: [22000, 150] } },
+  { job: 'Pharmacist', salary: 7000, tax: 1610, other: 986, perChild: 350, savings: 900,
+    debts: { home: [120000, 1120], car: [13000, 260], card: [5500, 170], student: [65000, 370] } },
   { job: 'Software engineer', salary: 7600, tax: 1810, other: 1060, perChild: 380, savings: 1000,
     debts: { home: [142000, 1320], car: [15000, 300], card: [7000, 210], student: [30000, 200] } },
+  { job: 'Airline pilot', salary: 8300, tax: 1990, other: 1105, perChild: 400, savings: 1000,
+    debts: { home: [150000, 1400], car: [16000, 320], card: [7500, 220], student: [60000, 320] } },
   { job: 'Lawyer', salary: 9000, tax: 2240, other: 1100, perChild: 430, savings: 900,
     debts: { home: [165000, 1540], car: [17000, 340], card: [9000, 260], student: [60000, 330] } },
+  { job: 'Dentist', salary: 11000, tax: 2800, other: 1290, perChild: 540, savings: 1200,
+    debts: { home: [190000, 1770], car: [19000, 370], card: [9000, 270], student: [100000, 600] } },
   { job: 'Surgeon', salary: 13200, tax: 3450, other: 1400, perChild: 650, savings: 1500,
     debts: { home: [240000, 2230], car: [21000, 410], card: [10000, 300], student: [120000, 720] } },
 ];
@@ -1237,7 +1261,7 @@ export function action(s, playerId, a = {}) {
   switch (a.type) {
     case 'draw': {
       if (s.phase !== 'draw') throw new Error('You’ve already drawn.');
-      if (s.goal === 'richest' && !p.retiredAt && ageAt(s.round) >= RETIRE_AGE) {
+      if (mustRetire(s) && !p.retiredAt && ageAt(s.round) >= RETIRE_AGE) {
         note(s, `${p.name} turns ${RETIRE_AGE} and has to retire.`);
         retire(s, p);
       }
@@ -1724,14 +1748,15 @@ export function view(s, playerId = null) {
       bankRate: rateOf(me),
       fundYield: FUND_YIELD,
       canRetire: canRetire(s, me),
-      retireAge: RETIRE_AGE,
+      retireAge: mustRetire(s) ? RETIRE_AGE : null,
       scrap: s.scrap?.id === me.id ? { cost: s.scrap.cost, name: s.scrap.name, upkeep: me.toys.find((t) => t.key === s.scrap.symbol && t.wreck).upkeep } : null,
     };
   }
   return {
     phase: s.phase,
     round: s.round,
-    age: ageAt(s.round),
+    age: ageAt(s.rounds ? Math.min(s.round, s.rounds) : s.round),
+    endAge: s.rounds ? ageAt(s.rounds) : null,
     bankRate: s.bankRate,
     rounds: s.rounds,
     goal: s.goal,
