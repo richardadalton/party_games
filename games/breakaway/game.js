@@ -18,7 +18,8 @@
 // Hand cards: opportunities; market (buy and sell shares for the rest of the turn); buyers (sell one matching asset at their price, mortgage paid off from the sale); casino chips
 // (one bet; then everyone else may place one bet too, and the odds favour the house); balance transfer (your credit
 // cards cost nothing for three paydays, for a 3% fee); charity (give 10% of your income:
-// for three turns draw two cards and keep both); negotiate (25% off a deal's down payment); side hustle (cash now).
+// for three turns draw two cards and keep both); negotiate (25% off a deal's down payment:
+// a cut in the price, so you own it for less than it's worth); side hustle (cash now).
 // Splurges are sized to your lifestyle (income). Money in the savings fund buys a roll to resist (cash in hand doesn't:
 // saving is a conscious choice): half a month of expenses 5+, a month 4+, two months 3+, three months 2+. Pay up, or finance the big ones; what you can't cover in cash goes on the credit cards. Some
 // splurges are status symbols: see SYMBOLS.
@@ -56,19 +57,14 @@ export const meta = {
   maxPlayers: 6,
   options: [
     {
+      // 0: first to retirement; otherwise "Richest at" this age.
       key: 'end',
       label: 'Game',
-      default: 'first',
+      default: 0,
       choices: [
-        { value: 'first', label: 'First to retirement: the first to retire wins' },
-        { value: 'richest', label: 'Richest at: highest net worth at the age below wins' },
+        { value: 0, label: 'First to retirement: the first to retire wins' },
+        ...[40, 45, 50, 55, 60, 65, 70, 75].map((n) => ({ value: n, label: `Richest at ${n}: the highest net worth wins` })),
       ],
-    },
-    {
-      key: 'age',
-      label: 'Richest at age',
-      default: 65,
-      choices: [40, 45, 50, 55, 60, 65, 70, 75].map((n) => ({ value: n, label: String(n) })),
     },
   ],
 };
@@ -614,8 +610,8 @@ export function setup(players, options = {}) {
   const opts = readOptions(meta.options, options);
   const jobs = shuffle([...JOBS.keys()]);
   const s = {
-    goal: opts.end,
-    rounds: opts.end === 'richest' ? roundsTo(opts.age) : 0,
+    goal: opts.end ? 'richest' : 'first',
+    rounds: opts.end ? roundsTo(opts.end) : 0,
     round: 1,
     players: players.map((pl, i) => {
       const j = JOBS[jobs[i % jobs.length]];
@@ -1018,9 +1014,11 @@ function buyDeal(s, p, a) {
   s.offer = null;
   s.phase = 'play';
   const { type, title, price, cf, units, acres, biz } = deal;
-  p.assets.push({ id: ++s.seq, type, title, price, down, mortgage: price - down, cf, units, acres, biz });
+  // Negotiating cuts the price, not the loan: the mortgage is what it would have been, the property is still worth its
+  // full price, and the saving is yours (net worth goes up by it).
+  p.assets.push({ id: ++s.seq, type, title, price, down, mortgage: price - deal.down, cf, units, acres, biz });
   s.dealCard = { ...s.dealCard, bought: true, down, negotiated: !!neg };
-  note(s, `${p.name} buys ${title.toLowerCase()} for ${money(down)} down${neg ? ' (negotiated)' : ''}: ${cf >= 0 ? '+' : ''}${money(cf)} a month.`);
+  note(s, `${p.name} buys ${title.toLowerCase()} for ${money(down)} down${neg ? ` (negotiated: ${money(deal.down - down)} below its value)` : ''}: ${cf >= 0 ? '+' : ''}${money(cf)} a month.`);
 }
 
 function sellToBuyer(s, p, a) {

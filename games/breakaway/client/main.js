@@ -441,7 +441,7 @@ function handCardHtml(v, me, c, playing) {
       break;
     case 'negotiate':
       title = '🗣️ Negotiate';
-      text = '25% off the down payment of a deal you buy.';
+      text = '25% off the down payment of a deal you buy: a cut in the price, so you own it for less than it’s worth and your net worth goes up by the saving.';
       break;
     case 'transfer': {
       title = '💳 Balance transfer';
@@ -484,7 +484,7 @@ function offerHtml(v, me) {
   const down = draft.neg && me.hasNegotiate ? me.negotiated : d.down;
   const short = down - me.cash;
   const need = Math.ceil(short / 1000) * 1000;
-  const neg = me.hasNegotiate ? `<label class="small ba-neg"><input type="checkbox" data-act="neg" ${draft.neg ? 'checked' : ''}> Use Negotiate: 25% off the down payment (${money(me.negotiated)})</label>` : '';
+  const neg = me.hasNegotiate ? `<label class="small ba-neg"><input type="checkbox" data-act="neg" ${draft.neg ? 'checked' : ''}> Use Negotiate: 25% off the down payment (${money(me.negotiated)}), net worth +${money(d.down - me.negotiated)}</label>` : '';
   const fromSavings = short > 0 && me.fund >= need
     ? `<p class="small">You’re ${money(short)} short. <button class="ba-link" data-act="borrowshort" data-withdraw="1" data-amount="${need}">Take ${money(need)} out of savings</button>
         <span class="muted">${joinBits([`passive −${money((need / 1000) * me.fundYield)}/mo`, rollShift(me, -need)])}</span></p>`

@@ -204,7 +204,7 @@ test('short of the down payment, borrow while the deal is on offer, then buy', (
   assert.equal(a.assets.length, 1);
 });
 
-test('negotiate takes 25% off a down payment (the mortgage covers the rest)', () => {
+test('negotiate takes 25% off a down payment: a cut in the price, so net worth goes up by the saving', () => {
   const s = fresh();
   const a = ann(s);
   turn(s, a, quiet);
@@ -214,9 +214,12 @@ test('negotiate takes 25% off a down payment (the mortgage covers the rest)', ()
   give(s, a, OPP, { kind: 'negotiate' });
   action(s, 'p1', { type: 'opportunity', size: 'small' });
   assert.equal(view(s, 'p1').me.negotiated, 6000);
+  const before = worth(s, a).net;
   action(s, 'p1', { type: 'buy', negotiate: true });
   assert.equal(a.cash, 10000 - 6000);
-  assert.equal(a.assets[0].mortgage, 74000);
+  assert.equal(a.assets[0].mortgage, 72000); // the same loan as without negotiating
+  assert.equal(a.assets[0].price, 80000); // still worth its full price
+  assert.equal(worth(s, a).net, before + 2000);
   assert.equal(a.hand.length, 0);
 });
 
@@ -807,17 +810,17 @@ test('net worth is marked to market: shares at today’s price, property at cost
   assert.equal(view(s).players[0].worth.shares, 500);
 });
 
-test('the game options: first to retirement by default, or richest at 65', () => {
+test('the game options: first to retirement by default, or richest at an age', () => {
   assert.equal(setup(two).goal, 'first');
   assert.equal(setup(two).rounds, 0);
-  const r = setup(two, { end: 'richest' });
+  const r = setup(two, { end: 65 });
   assert.equal(r.goal, 'richest');
   assert.equal(r.rounds, 41); // the round everyone is 65
-  assert.equal(setup(two, { end: 'richest', age: 50 }).rounds, 26);
+  assert.equal(setup(two, { end: 50 }).rounds, 26);
 });
 
 test('richest at: retiring is a choice once passive income beats expenses, and ends your job', () => {
-  const s = fresh({ end: 'richest' });
+  const s = fresh({ end: 65 });
   const a = ann(s);
   turn(s, a, quiet);
   assert.throws(() => action(s, 'p1', { type: 'retire' }), /passive income beats/);
@@ -862,7 +865,7 @@ test('richest at: retiring is a choice once passive income beats expenses, and e
 });
 
 test('from 65 children are grown: they cost nothing, and a new baby is a grandchild', () => {
-  const s = fresh({ end: 'richest', age: 75 });
+  const s = fresh({ end: 75 });
   const a = ann(s);
   a.kids = 2;
   const before = expenses(a);
@@ -878,7 +881,7 @@ test('from 65 children are grown: they cost nothing, and a new baby is a grandch
 });
 
 test('richest at: everyone still working retires at 65', () => {
-  const s = fresh({ end: 'richest', age: 75 });
+  const s = fresh({ end: 75 });
   s.round = 41; // 65
   turn(s, ann(s), quiet);
   assert.equal(ann(s).retiredAt, 65);
@@ -887,7 +890,7 @@ test('richest at: everyone still working retires at 65', () => {
 });
 
 test('richest at: the game ends at that age and the highest net worth wins', () => {
-  const s = fresh({ end: 'richest', age: 40 });
+  const s = fresh({ end: 40 });
   s.round = s.rounds;
   // Ann is closer to retiring (passive income), Bob is richer (cash).
   ann(s).assets.push({ id: 1, type: 'condo', title: 'Condo', price: 35000, down: 3000, cf: 300, mortgage: 32000 });
@@ -906,7 +909,7 @@ test('richest at: the game ends at that age and the highest net worth wins', () 
 test('computer players finish whole games without getting stuck, and view() never changes state', () => {
   for (let g = 0; g < 30; g++) {
     const players = [1, 2, 3, 4].map((i) => ({ id: `b${i}`, name: `Bot ${i}`, bot: true }));
-    const s = setup(players, g % 2 ? { end: 'richest', age: 55 } : {});
+    const s = setup(players, g % 2 ? { end: 55 } : {});
     let moves = 0;
     while (s.phase !== 'over') {
       let acted = false;
