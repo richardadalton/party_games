@@ -63,7 +63,7 @@ export const meta = {
       default: 0,
       choices: [
         { value: 0, label: 'First to retirement: the first to retire wins' },
-        ...[40, 45, 50, 55, 60, 65, 70, 75].map((n) => ({ value: n, label: `Richest at ${n}: the highest net worth wins` })),
+        { value: 85, label: 'Richest at 85: the highest net worth wins' },
       ],
     },
   ],
