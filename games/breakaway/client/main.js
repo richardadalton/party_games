@@ -70,7 +70,7 @@ const row = (k, val, cls = '') => `<div class="ba-kv ${cls}"><span>${k}</span><b
 const TYPE = { house: 'house', condo: 'condo', plex: 'plex', apartment: 'apartment block', land: 'land', business: 'business', mall: 'strip mall' };
 // How things that happen at once look in the list of draws.
 const HAPPEN = {
-  splurge: '🛍️ Splurge', split: '📰 Stock split', boost: '📈 Boom', expense: '🔧 Repair bill',
+  splurge: '🛍️ Splurge', news: '📰 Company news', boost: '📈 Boom', expense: '🔧 Repair bill',
   rate: '🏦 Interest rates', shock: '📉 Market shock', baby: '👶 New baby', laidoff: '📦 Laid off',
 };
 
@@ -99,12 +99,25 @@ const dealFacts = (d) => `${row('Down', money(d.down), 'strong')}
     ${row('Cash flow', `${flow(d.cf)}/mo`, d.cf > 0 ? 'good' : d.cf < 0 ? 'bad' : '')}
     <div class="ba-dealfoot muted">${esc(TYPE[d.type])} · price ${money(d.price)}${d.units ? ` · ${d.units} units` : ''}${d.acres ? ` · ${d.acres} acres` : ''}${returnOf(d) ? ` · ${returnOf(d)}` : ''}</div>`;
 
+// A share's dividend, to the cent (most are under a dollar), and what it pays on today's price.
+const cents = (n) => `$${n.toFixed(2)}`;
+const yieldOf = (t) => (t.dividend && t.price ? `${((t.dividend / t.price) * 100).toFixed(1)}%` : '');
+// A little chart of the last few years' prices.
+function spark(history, w = 80, h = 18) {
+  if (!history || history.length < 2) return `<svg class="ba-spark" width="${w}" height="${h}"></svg>`;
+  const lo = Math.min(...history);
+  const hi = Math.max(...history);
+  const x = (i) => ((i / (history.length - 1)) * (w - 2) + 1).toFixed(1);
+  const y = (p) => (hi === lo ? h / 2 : h - 2 - ((p - lo) / (hi - lo)) * (h - 4)).toFixed(1);
+  const up = history[history.length - 1] >= history[0];
+  return `<svg class="ba-spark ${up ? 'up' : 'down'}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><polyline points="${history.map((p, i) => `${x(i)},${y(p)}`).join(' ')}"/></svg>`;
+}
+
 function tickerHtml(v) {
-  return `<ul class="ba-ticker">${v.prices
+  return `${v.crash ? '<p class="ba-crash">📉 The market crashed this year</p>' : ''}<ul class="ba-ticker">${v.prices
     .map((t) => {
-      const cls = t.price <= t.low ? 'low' : t.price >= t.high ? 'high' : '';
       const arrow = t.move > 0 ? '<i class="up">▲</i>' : t.move < 0 ? '<i class="down">▼</i>' : '<i>·</i>';
-      return `<li class="${cls}"><b>${t.sym}</b><span class="price">${arrow} ${money(t.price)}</span><small class="muted">${esc(t.name)}${t.dividend ? ` · pays ${money(t.dividend)}/mo` : ` · ${money(t.low)}–${money(t.high)}`}</small></li>`;
+      return `<li class="${t.index ? 'index' : ''}"><b>${t.sym}</b>${spark(t.history)}<span class="price">${arrow} ${money(t.price)}</span><small class="muted">${esc(t.name)}${t.index ? '' : ` · ${esc(t.type)}`}${t.dividend ? ` · pays ${yieldOf(t)}` : ''}</small></li>`;
     })
     .join('')}</ul>`;
 }
@@ -117,11 +130,11 @@ function cardHtml(v, c) {
   let head = esc(c.title || '');
   let body = '';
   switch (c.kind) {
-    case 'split': {
-      const t = v.prices.find((x) => x.sym === c.sym);
-      label = 'News';
-      head = `${esc(t.name)} <span class="ba-sym">${c.sym}</span>`;
-      body = `<div class="ba-price">${c.ratio > 1 ? 'Split 2 for 1' : 'Reverse split 1 for 2'}</div><p>Everyone holding ${c.sym} now has ${c.ratio > 1 ? 'twice' : 'half'} as many shares.</p>`;
+    case 'news': {
+      tone = c.good ? 'market good' : 'market bad';
+      label = 'Company news';
+      head = `${esc(c.name)} <span class="ba-sym">${c.sym}</span>`;
+      body = `<div class="ba-price">${money(c.was)} → ${money(c.price)}</div><p>${esc(c.title)}. ${esc(c.typeName)}.</p>`;
       break;
     }
     case 'rate':
@@ -354,7 +367,7 @@ export function renderBoard(el, ctx) {
         ${v.phase === 'over' ? `<div class="row">${again}</div>` : `<div class="ba-status panel"><div class="grow">${status(v, null)}</div>${skip}</div>`}
         <section class="ba-now">
           ${feltHtml(v, el)}
-          <div class="panel"><h3>Stocks</h3>${tickerHtml(v)}<div class="small muted">Prices move every turn · trade with a market card on your turn</div></div>
+          <div class="panel"><h3>Stocks</h3>${tickerHtml(v)}<div class="small muted">Prices move once a year · trade with a market card on your turn · ${Math.round(v.tradeFee * 100)}% fee each way</div></div>
         </section>
       </section>
       <aside class="ba-side">
@@ -514,25 +527,41 @@ function stocksHtml(v, me) {
     })
     .join('');
   let panel = '';
-  if (sym) {
-    const t = v.prices.find((x) => x.sym === sym);
+  const t = sym && v.prices.find((x) => x.sym === sym);
+  if (t) {
     const h = me.stocks.find((x) => x.sym === sym);
-    const steps = t.price >= 500 ? [1, 5] : [10, 100, 1000];
+    const fee = (n) => (n ? Math.max(1, Math.round(Math.abs(n) * t.price * v.tradeFee)) : 0);
     const open = v.marketOpen || (me.myTurn && v.freeTrade);
-    const maxBuy = open ? Math.floor(me.cash / t.price) : 0;
+    const afford = (cash) => Math.max(0, Math.floor(cash / (t.price * (1 + v.tradeFee))));
+    const maxBuy = open ? afford(me.cash) : 0;
     draft.qty = open ? Math.max(-(h?.qty || 0), Math.min(draft.qty, maxBuy)) : 0;
-    panel = `<p class="small muted">${esc(t.name)} at ${money(t.price)}${t.dividend ? `, pays ${money(t.dividend)} a unit a month: <b>${((t.dividend / t.price) * 100).toFixed(1)}%</b> at today’s price, against ${((me.fundYield / 1000) * 100).toFixed(0)}% in savings. Its price moves (usually ${money(t.low)}–${money(t.high)}) and it doesn’t help you resist splurges` : `; usually ${money(t.low)}–${money(t.high)}`}. ${h ? `You have ${count(h.qty)}, bought at about ${money(h.avg)}.` : ''}</p>
-      ${open ? `${stepper('qty', draft.qty, { min: -(h?.qty || 0), max: maxBuy, steps })}
-      <div class="row">${h ? `<button data-act="sellall">Sell all ${count(h.qty)}</button>` : ''}<span class="grow"></span>
-        <button class="primary" data-act="trade" ${draft.qty ? '' : 'disabled'}>${draft.qty >= 0 ? `Buy ${count(draft.qty)}` : `Sell ${count(-draft.qty)}`} for ${money(Math.abs(draft.qty) * t.price)}</button></div>
-      ${draft.qty ? `<p class="small muted">After: ${joinBits([`cash ${money(me.cash - draft.qty * t.price)}`, t.dividend && `dividends ${flow(draft.qty * t.dividend)}/mo`, t.dividend && retireShift(me, draft.qty * t.dividend)])}</p>` : ''}` : ''}`;
+    const steps = t.price >= 100 ? [1, 10, 100] : [10, 100, 1000];
+    // Quick amounts, so a big position is a click or two: a share of your cash, or of what you hold.
+    const quick = [
+      ...[['¼ of cash', 0.25], ['½ of cash', 0.5], ['All cash', 1]].map(([label, f]) => [label, afford(me.cash * f)]).filter(([, n]) => n > 0),
+      ...(h ? [['Sell half', -Math.ceil(h.qty / 2)], ['Sell all', -h.qty]] : []),
+    ];
+    const q = draft.qty;
+    const value = Math.abs(q) * t.price;
+    const facts = [
+      `<b>${esc(t.type)}</b>: ${esc(t.text)}`,
+      t.dividend ? `Pays ${cents(t.dividend)} a share a month: <b>${yieldOf(t)}</b> at today’s price (savings pay ${((me.fundYield / 1000) * 100).toFixed(0)}%), and it doesn’t help you resist splurges.` : 'Pays no dividend: you make money only if the price rises.',
+      h && `You have ${count(h.qty)}, bought at about ${money(h.avg)}.`,
+    ].filter(Boolean);
+    panel = `<div class="ba-stockinfo">${spark(t.history, 120, 32)}<div><b>${esc(t.name)}</b> ${money(t.price)}${t.history.length > 1 ? `<div class="small muted">the last ${t.history.length} years</div>` : ''}</div></div>
+      <p class="small muted">${facts.join(' ')}</p>
+      ${open ? `${quick.length ? `<div class="row ba-quick">${quick.map(([label, n]) => `<button data-act="setqty" data-qty="${n}" class="${n === q ? 'on' : ''}">${label}</button>`).join('')}</div>` : ''}
+      ${stepper('qty', q, { min: -(h?.qty || 0), max: maxBuy, steps })}
+      <div class="row"><span class="grow"></span>
+        <button class="primary" data-act="trade" ${q ? '' : 'disabled'}>${q >= 0 ? `Buy ${count(q)} for ${money(value + fee(q))}` : `Sell ${count(-q)} for ${money(value - fee(q))}`}</button></div>
+      ${q ? `<p class="small muted">${joinBits([`${money(fee(q))} fee included`, `cash ${money(me.cash - (q > 0 ? value + fee(q) : -(value - fee(q))))}`, t.dividend && `dividends ${flow(Math.round(q * t.dividend))}/mo`, t.dividend && retireShift(me, Math.round(q * t.dividend))])}</p>` : ''}` : ''}`;
   }
   const retiree = me.richest && me.retiredAt;
   const how = v.marketOpen
-    ? '<p class="small good">📈 The market is open: buy and sell as much as you like this turn.</p>'
+    ? `<p class="small good">📈 The market is open: buy and sell as much as you like this turn (${Math.round(v.tradeFee * 100)}% fee each way).</p>`
     : me.myTurn && v.freeTrade
       ? '<p class="small good">📈 You’re retired: one trade this turn (one buy or one sell). A market card opens the market for as many as you like.</p>'
-      : `<p class="muted small">Prices move every turn. ${retiree ? 'You’ve made your one trade this turn: play a market card to trade more.' : 'Play a market card to buy or sell.'}</p>`;
+      : `<p class="muted small">Prices move once a year. ${retiree ? 'You’ve made your one trade this turn: play a market card to trade more.' : 'Play a market card to buy or sell.'}</p>`;
   return `<h3>Stocks</h3>${how}<div class="ba-stocks">${list}</div>${panel}`;
 }
 
@@ -604,7 +633,7 @@ function debtRow(me, id, name, balance, d) {
   const after = bank ? Math.round((balance - amt) * me.bankRate) : paymentAfter(d, balance - amt);
   const steps = bank ? [1000, 10000] : balance > 10000 ? [1000, 10000] : [100, 1000];
   return `${line}<div class="ba-repay">
-    ${stepper('repayAmt', amt, { min: unit, max, steps })}
+    <div class="row">${stepper('repayAmt', amt, { min: unit, max, steps })}${max > amt ? `<button data-act="set" data-set="repayAmt" data-val="${max}">Max</button>` : ''}</div>
     <p class="muted small">${amt >= balance ? 'Clears it' : `Leaves ${money(balance - amt)}`}: saves ${money(d.payment - after)} a month. ${joinBits([`Payday ${money(me.payday)} → <b>${money(me.payday + d.payment - after)}</b>`, `cash ${money(me.cash - amt)}`, rollShift(me, 0, -(d.payment - after)), retireShift(me, 0, -(d.payment - after))])}</p>
     <div class="row"><button class="primary grow" data-act="repaydebt" ${amt > me.cash ? 'disabled' : ''}>Repay ${money(amt)}</button>
       ${amt < balance ? `<button class="grow" data-act="repayall" ${balance > me.cash ? 'disabled' : ''}>Pay off all: ${money(balance)}</button>` : ''}</div>
@@ -653,14 +682,14 @@ function statementHtml(me) {
   const interest = Math.round(draft.loan * me.bankRate);
   const bank = draft.bank
     ? `<div class="ba-bank"><p class="muted small">Borrow in $1,000s at ${Math.round(me.bankRate * 100)}% a month (up to ${money(me.maxLoan)} now). Repay it from Liabilities.</p>
-        <div class="row">${stepper('loan', draft.loan, { min: step, steps: [1000, 10000] })}<span class="grow"></span>
+        <div class="row">${stepper('loan', draft.loan, { min: step, steps: [1000, 10000] })}${me.maxLoan >= step ? `<button data-act="set" data-set="loan" data-val="${me.maxLoan}">Max</button>` : ''}<span class="grow"></span>
         <button data-act="borrow" ${draft.loan > me.maxLoan ? 'disabled' : ''}>Borrow</button></div>
         <p class="small muted">${joinBits([`Costs ${money(interest)}/mo`, `payday ${money(me.payday)} → <b class="${me.payday - interest < 0 ? 'bad' : ''}">${money(me.payday - interest)}</b>`, `cash ${money(me.cash + draft.loan)}`, rollShift(me, 0, interest)])}</p></div>`
     : '';
   draft.save = Math.max(step, draft.save || step);
   const savings = draft.savings
     ? `<div class="ba-bank"><p class="muted small">Each $1,000 saved pays ${money(me.fundYield)} a month, and you can take it out at $1,000 any time. If you run short, savings are used before the bank or the cards.</p>
-        <div class="row">${stepper('save', draft.save, { min: step, steps: [1000, 10000] })}<span class="grow"></span>
+        <div class="row">${stepper('save', draft.save, { min: step, steps: [1000, 10000] })}${me.cash >= step ? `<button data-act="set" data-set="save" data-val="${Math.floor(me.cash / step) * step}">All cash</button>` : ''}${me.fund >= step ? `<button data-act="set" data-set="save" data-val="${me.fund}">All savings</button>` : ''}<span class="grow"></span>
         <button data-act="invest" ${draft.save > me.cash ? 'disabled' : ''}>Save</button>
         <button data-act="withdraw" ${draft.save > me.fund ? 'disabled' : ''}>Take out</button></div>
         <p class="small muted">${joinBits([`Saving ${money(draft.save)}: passive +${money((draft.save / 1000) * me.fundYield)}/mo`, rollShift(me, draft.save), retireShift(me, (draft.save / 1000) * me.fundYield)])}</p>
@@ -805,9 +834,13 @@ export function renderSeat(el, ctx) {
     bank: toggle('bank'),
     savings: toggle('savings'),
     neg: toggle('neg'),
-    sellall: () => {
-      const h = me.stocks.find((x) => x.sym === draft.stock);
-      ctx.act({ type: 'trade', sym: draft.stock, qty: -h.qty });
+    setqty: (b) => {
+      draft.qty = Number(b.dataset.qty);
+      redraw();
+    },
+    set: (b) => {
+      draft[b.dataset.set] = Number(b.dataset.val);
+      redraw();
     },
     trade: () => {
       const qty = draft.qty;

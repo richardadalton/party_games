@@ -178,10 +178,20 @@
 .ba-card.life { --tone: #b45309; }
 .ba-card.deal { --tone: #16a34a; }
 .ba-ticker { list-style: none; margin: 0 0 6px; padding: 0; }
-.ba-ticker li { display: grid; grid-template-columns: 3.4em 5.6em 1fr; gap: 6px; align-items: baseline; padding: 5px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.ba-ticker li { display: grid; grid-template-columns: 3.4em 1fr 5.6em; gap: 2px 8px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.ba-ticker li.index { font-size: 1.05em; }
+.ba-ticker li small { grid-column: 1 / -1; }
+.ba-ticker .ba-spark { width: 100%; }
+.ba-ticker li.index b { color: var(--ba-gold); }
 .ba-ticker .price { font-weight: 800; text-align: right; }
-.ba-ticker li.low .price { color: var(--good); }
-.ba-ticker li.high .price { color: var(--ba-gold); }
+.ba-spark polyline { vector-effect: non-scaling-stroke; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linejoin: round; }
+.ba-spark.up polyline { stroke: var(--good); }
+.ba-spark.down polyline { stroke: var(--bad); }
+.ba-crash { margin: 0 0 6px; padding: 4px 8px; border-radius: 8px; background: #fee2e2; color: #991b1b; font-weight: 700; }
+.ba-stockinfo { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.ba-quick { flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.ba-quick button { padding: 6px 10px; font-size: .9rem; }
+.ba-quick button.on { outline: 2px solid var(--ba-green); }
 .ba-ticker .price i { font-style: normal; font-size: .7em; color: var(--muted); }
 .ba-ticker .price i.up { color: var(--good); }
 .ba-ticker .price i.down { color: var(--bad); }

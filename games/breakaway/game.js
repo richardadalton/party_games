@@ -39,7 +39,7 @@
 // you may retire, and at 65 everyone still working must (the game can run on to 75, so plan for it). Retiring ends your
 // salary, but you have time on your hands: a share trade every turn, without a market card. So it's two good roads:
 // keep working and investing your salary, or retire and play the market.
-// Net worth is marked to market: shares at today's price (prices move every turn), property and businesses at what was
+// Net worth is marked to market: shares at today's price (prices move once a year), property and businesses at what was
 // paid for them, your home at its value when you took the job, cash and savings at face value, less every debt.
 
 import { assertTurn, pick, readOptions, rollDice, rollDie, shuffle } from '../../server/kit.js';
@@ -150,18 +150,171 @@ export const BETS = {
 };
 
 // ---------- stocks ----------
-// Prices move at the start of every turn: each stock goes up a step, down a step, or holds, within its range. Trading
-// takes a market card: playing one (your play for the turn) lets you buy and sell any shares at today's prices for the
-// rest of your turn. So a spike or a dip on someone else's turn can pass you by.
-export const STOCKS = {
-  QLN: { name: 'Quillon Tech', low: 5, high: 30, start: 15, step: 5 },
-  ORB: { name: 'Orbital Health', low: 5, high: 30, start: 15, step: 5 },
-  GFG: { name: 'Greenfield Grocers', low: 10, high: 20, start: 15, step: 5 },
-  TDE: { name: 'Tidewater Energy', low: 10, high: 25, start: 15, step: 5 },
-  // The income fund pays more than savings (about 3% a month at $1,200 against savings' 2%) for the risk: its price
-  // moves, and buying or selling takes a market card. It doesn't help you resist splurges; only savings do.
-  HIF: { name: 'Harbor Income Fund', dividend: Number(globalThis.process?.env?.BA_HIF) || 36, low: 1000, high: 1400, start: 1200, step: 200 }, // a unit, a month
+// Each company has a type, dealt at the start of the game and shown to everyone, which sets its hidden fair value: how
+// fast it grows (or shrinks), how much of it is paid out as a dividend, and how likely it is to go bust. Prices move
+// once a year (at the start of each round): the fair value drifts along its type's curve, and the price wanders above
+// and below it (the crowd overreacts) and is pulled back towards it over a few years. About once every twelve years the
+// market crashes: prices fall a quarter to a half, hitting speculative companies hardest and dividend payers least,
+// then recover. No price range is shown, so nobody knows the top or the bottom.
+// A buy-and-hold basket returns about 5–6% a year, growth and dividends together (savings pay 2%, a typical deal about
+// 5% on its down payment), with real risk in any one company. Trading takes a market card and costs a 2% fee each way,
+// so jumping in and out doesn't pay. A company that goes bust is delisted (its shares are worth nothing) and a new
+// company lists in its place.
+// The index fund holds the whole market, weighted by size: it moves with it, and pays out what its companies pay.
+export const TRADE_FEE = 0.02;
+export const tradeFee = (value) => (value > 0 ? Math.max(1, Math.round(value * TRADE_FEE)) : 0);
+// growth and dividend are a year's, as a share of fair value; wobble is how far the price strays from it in a year;
+// beta how hard a crash hits; bust the yearly odds of going under; size its share of the market when it lists.
+export const COMPANY_TYPES = {
+  steady: { name: 'Steady grower', growth: 0.055, dividend: 0.01, drift: 0.05, wobble: 0.12, beta: 1, bust: 0.002, size: 25, text: 'Grows slowly and surely, and pays a little.' },
+  spec: { name: 'Speculative', growth: 0.15, dividend: 0, drift: 0.2, wobble: 0.3, beta: 1.6, bust: 0.03, size: 8, matures: 0.07, text: 'Could be the next big thing, or nothing at all. Pays nothing.' },
+  bluechip: { name: 'Blue chip', growth: 0.02, dividend: 0.045, drift: 0.03, wobble: 0.08, beta: 0.5, bust: 0.002, size: 30, text: 'Barely grows, but pays a solid dividend and shrugs off crashes.' },
+  cashcow: { name: 'Cash cow', growth: -0.03, dividend: 0.09, drift: 0.03, wobble: 0.08, beta: 0.3, bust: 0.005, size: 15, text: 'A shrinking business that pays out most of what it earns: a big dividend while it lasts.' },
 };
+// The six types dealt to the first six companies (in a random order); a company listing later is a young one.
+const START_TYPES = ['steady', 'steady', 'spec', 'spec', 'bluechip', 'cashcow'];
+const NEW_TYPES = ['spec', 'spec', 'steady'];
+export const COMPANIES = [
+  { sym: 'QLN', name: 'Quillon Tech' }, { sym: 'ORB', name: 'Orbital Health' }, { sym: 'GFG', name: 'Greenfield Grocers' },
+  { sym: 'TDE', name: 'Tidewater Energy' }, { sym: 'NGR', name: 'Northgate Rail' }, { sym: 'BWU', name: 'Brightwater Utilities' },
+  // Waiting to list, in this order, as companies go bust.
+  { sym: 'LMN', name: 'Lumen Games' }, { sym: 'KST', name: 'Kestrel Motors' }, { sym: 'SAF', name: 'Saffron Foods' },
+  { sym: 'VTC', name: 'Vantage Telecom' }, { sym: 'CPL', name: 'Copperline Mining' }, { sym: 'NMB', name: 'Nimbus Cloud' },
+];
+export const INDEX = { sym: 'MKT', name: 'Market Index Fund' };
+export const CRASH_ODDS = Number(globalThis.process?.env?.BA_CRASH) || 1 / 12; // a year
+const PULL = 0.6; // how much of a price's stray from fair value is left after a year
+const HISTORY = 12; // years of prices kept for the charts
+
+// A normal-ish random number (mean 0, spread 1).
+const wiggle = () => {
+  let t = 0;
+  for (let i = 0; i < 12; i++) t += Math.random();
+  return t - 6;
+};
+const cents = (n) => Math.round(n * 100) / 100;
+const priceOf = (co) => Math.max(1, Math.round(co.fair * Math.exp(co.stray)));
+
+function listCompany(s, sym, type) {
+  const info = COMPANIES.find((c) => c.sym === sym);
+  const t = COMPANY_TYPES[type];
+  const fair = 20 + Math.floor(Math.random() * 41); // $20–60 a share
+  const co = { sym, name: info.name, type, fair, stray: t.wobble * wiggle() * 0.5, shares: 0, history: [] };
+  co.shares = t.size / priceOf(co); // so the company starts at its type's share of the market
+  s.cos[sym] = co;
+  s.prices[sym] = priceOf(co);
+  s.moves[sym] = 0;
+  co.history.push(s.prices[sym]);
+  setDividend(s, co);
+  return co;
+}
+
+function setDividend(s, co) {
+  co.dividend = cents(co.fair * COMPANY_TYPES[co.type].dividend);
+  for (const p of s.players) if (p.stocks[co.sym]) p.stocks[co.sym].div = co.dividend;
+}
+
+const listed = (s) => Object.values(s.cos);
+const capOf = (s, co) => s.prices[co.sym] * co.shares;
+
+// The index: a dollar in it is spread over every company by size, and it pays out their dividends.
+function setIndex(s, level) {
+  const cos = listed(s);
+  const cap = sumOf(cos, (co) => capOf(s, co));
+  const was = s.prices[INDEX.sym];
+  s.index = level;
+  s.prices[INDEX.sym] = Math.max(1, Math.round(level));
+  s.moves[INDEX.sym] = was == null ? 0 : s.prices[INDEX.sym] - was;
+  s.indexDividend = cents((level * sumOf(cos, (co) => co.dividend * co.shares)) / cap);
+  for (const p of s.players) if (p.stocks[INDEX.sym]) p.stocks[INDEX.sym].div = s.indexDividend;
+  (s.indexHistory ||= []).push(s.prices[INDEX.sym]);
+  if (s.indexHistory.length > HISTORY) s.indexHistory.shift();
+}
+
+export function startMarket(s) {
+  s.cos = {};
+  s.prices = {};
+  s.moves = {};
+  s.listed = 0;
+  const types = shuffle([...START_TYPES]);
+  types.forEach((type, i) => listCompany(s, COMPANIES[i].sym, type));
+  s.listed = types.length;
+  setIndex(s, 100);
+}
+
+// A year on the market (the start of every round). Exported, with startMarket, for the balance script.
+export function marketYear(s) {
+  const crash = Math.random() < CRASH_ODDS;
+  const depth = 0.25 + Math.random() * 0.25;
+  if (crash) note(s, '📉 The stock market crashes! Prices tumble, the speculative ones worst.');
+  const before = sumOf(listed(s), (co) => capOf(s, co));
+  let after = 0;
+  const bust = [];
+  for (const co of listed(s)) {
+    const t = COMPANY_TYPES[co.type];
+    const was = s.prices[co.sym];
+    co.fair *= Math.exp(t.growth - t.drift ** 2 / 2 + t.drift * wiggle());
+    co.stray = PULL * co.stray + t.wobble * wiggle() - (crash ? t.beta * depth : 0);
+    if (Math.random() < t.bust * (crash ? 3 : 1)) {
+      bust.push(co);
+      continue;
+    }
+    if (t.matures && Math.random() < t.matures) {
+      co.type = 'steady';
+      note(s, `${co.name} (${co.sym}) has grown up: it's a steady grower now.`);
+    }
+    s.prices[co.sym] = priceOf(co);
+    s.moves[co.sym] = s.prices[co.sym] - was;
+    co.history.push(s.prices[co.sym]);
+    if (co.history.length > HISTORY) co.history.shift();
+    setDividend(s, co);
+    after += capOf(s, co);
+  }
+  for (const co of bust) goBust(s, co);
+  setIndex(s, s.index * (after / before));
+  s.crash = crash ? s.round : s.crash;
+}
+
+// A company goes under: its shares are worthless, and the next company lists in its place.
+function goBust(s, co) {
+  const losers = s.players.filter((p) => p.stocks[co.sym]);
+  for (const p of losers) delete p.stocks[co.sym];
+  delete s.cos[co.sym];
+  delete s.prices[co.sym];
+  delete s.moves[co.sym];
+  note(s, `💀 ${co.name} (${co.sym}) goes bust: its shares are worth nothing.${losers.length ? ` ${losers.map((p) => p.name).join(' and ')} lose${losers.length > 1 ? '' : 's'} everything in it.` : ''}`);
+  const next = COMPANIES[s.listed % COMPANIES.length];
+  s.listed += 1;
+  if (s.cos[next.sym]) return; // (every name in use: the market just shrinks)
+  const fresh = listCompany(s, next.sym, pick(NEW_TYPES));
+  note(s, `🔔 ${fresh.name} (${fresh.sym}) lists on the market at ${money(s.prices[fresh.sym])}: ${COMPANY_TYPES[fresh.type].name.toLowerCase()}.`);
+}
+
+// Company news: its fair value jumps or drops, and the price with it.
+function companyNews(s, c) {
+  const cos = listed(s);
+  const co = pick(cos);
+  const t = COMPANY_TYPES[co.type];
+  const by = c.good ? (co.type === 'spec' ? 0.5 : 0.2) : co.type === 'spec' ? -0.4 : -0.15;
+  const was = s.prices[co.sym];
+  const before = sumOf(cos, (x) => capOf(s, x));
+  co.fair *= 1 + by;
+  s.prices[co.sym] = priceOf(co);
+  s.moves[co.sym] = (s.moves[co.sym] || 0) + s.prices[co.sym] - was;
+  co.history[co.history.length - 1] = s.prices[co.sym];
+  setDividend(s, co);
+  s.indexHistory.pop();
+  setIndex(s, s.index * (sumOf(cos, (x) => capOf(s, x)) / before));
+  const title = c.good ? pick(GOOD_NEWS) : pick(BAD_NEWS);
+  s.card = { ...c, sym: co.sym, name: co.name, title, was, price: s.prices[co.sym], typeName: t.name };
+  note(s, `📰 ${co.name} (${co.sym}): ${title.toLowerCase()}. Shares ${c.good ? 'jump' : 'drop'} from ${money(was)} to ${money(s.prices[co.sym])}.`);
+}
+const GOOD_NEWS = ['Record profits', 'Wins a huge contract', 'A breakthrough product', 'Takes over a rival'];
+const BAD_NEWS = ['Profit warning', 'Loses its biggest customer', 'A product recall', 'The boss quits in a scandal'];
+
+// What a share of `sym` is and pays.
+export const isIndex = (sym) => sym === INDEX.sym;
+export const stockName = (s, sym) => (isIndex(sym) ? INDEX.name : s.cos[sym]?.name);
 
 // ---------- deals ----------
 
@@ -269,8 +422,8 @@ const KEEP = [
 // Cards that happen at once.
 const NOW = [
   ...many(SPLURGE_CARDS, { kind: 'splurge' }),
-  { kind: 'split', sym: 'QLN', ratio: 2 }, { kind: 'split', sym: 'ORB', ratio: 2 }, { kind: 'split', sym: 'TDE', ratio: 2 },
-  { kind: 'split', sym: 'GFG', ratio: 0.5 },
+  // Company news: a company picked when it's drawn.
+  { kind: 'news', good: true }, { kind: 'news', good: true }, { kind: 'news', good: false }, { kind: 'news', good: false },
   { kind: 'boost', title: 'Rents rise across town', types: ['plex', 'apartment'], perUnit: 25, text: 'Every plex and apartment unit earns $25 more a month.' },
   { kind: 'boost', title: 'Small-business boom', bizes: ['vending', 'cart', 'franchise', 'laundromat', 'carwash'], cf: 150, text: 'Every vending route, cart, sandwich shop, laundromat and car wash earns $150 more a month.' },
   { kind: 'expense', title: 'Burst pipe in your rental', types: ['house', 'condo', 'plex', 'apartment'], amount: 1500, text: 'If you own rental property, pay $1,500.' },
@@ -524,7 +677,7 @@ const sumOf = (a, f) => a.reduce((t, x) => t + f(x), 0);
 export const FUND_UNIT = 1000;
 export const FUND_YIELD = Number(globalThis.process?.env?.BA_FUND_YIELD) || 20; // a month, per $1,000 (2%, less than the credit card rate)
 export const fundIncome = (p) => (p.fund || 0) * FUND_YIELD;
-export const passive = (p) => sumOf(p.assets, (a) => a.cf) + sumOf(Object.entries(p.stocks), ([sym, h]) => h.qty * (STOCKS[sym].dividend || 0)) + fundIncome(p);
+export const passive = (p) => sumOf(p.assets, (a) => a.cf) + Math.round(sumOf(Object.values(p.stocks), (h) => h.qty * (h.div || 0))) + fundIncome(p);
 export const income = (p) => p.salary + passive(p);
 export const upkeep = (p) => sumOf(p.toys, (t) => t.upkeep);
 // Children cost money until they're grown (see GROWN_AGE).
@@ -539,7 +692,7 @@ const active = (p) => !p.out && !p.free;
 // someone has to buy one. Their finance loans still count against you.
 export function worth(s, p) {
   const savings = (p.fund || 0) * FUND_UNIT;
-  const shares = sumOf(Object.entries(p.stocks), ([sym, h]) => h.qty * s.prices[sym]);
+  const shares = sumOf(Object.entries(p.stocks), ([sym, h]) => h.qty * (s.prices[sym] || 0));
   const property = sumOf(p.assets, (a) => a.price);
   const home = p.home || 0;
   const owed = sumOf(p.assets, (a) => a.mortgage) + sumOf(p.debts, (d) => d.balance) + p.loan;
@@ -579,12 +732,12 @@ function liquidate(s, p) {
   return raised;
 }
 
-// Pay `amount`. Short of cash, savings go first, then the bank lends what it can; then assets go at half their down
-// payment; then bankruptcy.
+// Pay `amount`. Short of cash, savings go first, then the bank lends what it can; then shares are sold (as many as it
+// takes); then property and businesses go at half their down payment; then bankruptcy.
 function pay(s, p, amount) {
   if (amount <= 0) return true;
   drawFund(s, p, amount);
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
     if (p.cash >= amount) {
       p.cash -= amount;
       return true;
@@ -597,7 +750,13 @@ function pay(s, p, amount) {
       p.cash -= amount;
       return true;
     }
-    if (attempt === 0) liquidate(s, p);
+    if (attempt === 0 && Object.keys(p.stocks).length) {
+      for (const [sym, h] of Object.entries(p.stocks)) {
+        const short = amount - p.cash;
+        if (short <= 0) break;
+        sellShares(s, p, sym, Math.min(h.qty, Math.ceil(short / (s.prices[sym] * (1 - TRADE_FEE)))));
+      }
+    } else if (attempt <= 1) liquidate(s, p);
   }
   bankrupt(s, p);
   return false;
@@ -676,8 +835,11 @@ export function setup(players, options = {}) {
     offer: null, // the deal the current player's opportunity cards turned up: { ...deal, size }
     played: false, // the current player has made their one play this turn
     decks: { deck: [], small: [], large: [], splurges: [] },
-    prices: Object.fromEntries(Object.entries(STOCKS).map(([sym, st]) => [sym, st.start])),
-    moves: {}, // how each price moved at the start of this turn
+    // The stock market (see startMarket): companies by symbol, today's prices (the index fund's too), and how each
+    // moved at the start of this round.
+    cos: {},
+    prices: {},
+    moves: {},
     market: false, // the current player has played a market card: they may trade for the rest of the turn
     freeTrade: false, // a retiree's one trade this turn without a market card ("Richest at")
     traded: [], // stocks a computer player has bought this turn
@@ -689,6 +851,7 @@ export function setup(players, options = {}) {
     winners: [],
     endReason: null,
   };
+  startMarket(s);
   // Everyone starts with three cards to keep (anything else drawn goes back for later).
   for (const p of s.players) {
     const back = [];
@@ -779,9 +942,8 @@ function happen(s, p, c) {
       payOrCharge(s, p, sc.cost);
       return false;
     }
-    case 'split':
-      s.card = { ...c, by: p.id };
-      split(s, c);
+    case 'news':
+      companyNews(s, { ...c, by: p.id });
       return false;
     case 'boost': {
       s.card = { ...c, by: p.id };
@@ -892,6 +1054,7 @@ function nextTurn(s) {
         }
       }
       if (s.rounds && s.round > s.rounds) return finish(s, 'time');
+      marketYear(s);
     }
     const p = s.players[i];
     if (!active(p)) continue;
@@ -902,25 +1065,11 @@ function nextTurn(s) {
     }
     s.turn = i;
     s.phase = 'draw';
-    movePrices(s);
     return;
   }
   // Everyone left is laid off at once: the loop has used up their skips, so just carry on.
   s.turn = s.players.findIndex(active);
   s.phase = 'draw';
-  movePrices(s);
-}
-
-// At the start of every turn each stock goes up a step, down a step, or holds (a third of the time each), within its
-// range.
-function movePrices(s) {
-  for (const [sym, st] of Object.entries(STOCKS)) {
-    const was = s.prices[sym];
-    const r = Math.random();
-    const next = r < 1 / 3 ? was - st.step : r < 2 / 3 ? was + st.step : was;
-    s.prices[sym] = Math.min(st.high, Math.max(st.low, next));
-    s.moves[sym] = s.prices[sym] - was;
-  }
 }
 
 // Anyone whose passive income now beats their expenses breaks away.
@@ -1063,43 +1212,44 @@ function sellToBuyer(s, p, a) {
 }
 
 function trade(s, p, a) {
-  const st = Object.hasOwn(STOCKS, a.sym) ? STOCKS[a.sym] : null;
-  if (!st) throw new Error('No such stock.');
+  const sym = String(a.sym);
+  if (!isIndex(sym) && !Object.hasOwn(s.cos, sym)) throw new Error('No such stock.');
   const qty = Math.trunc(Number(a.qty));
   if (!qty) throw new Error('How many shares?');
   if (!s.market && !s.freeTrade) throw new Error(retireeMarket(s, p) ? 'You’ve made your one trade this turn. Play a market card to trade more.' : 'Trading shares takes a market card.');
-  if (!s.market) s.freeTrade = false; // a retiree's one trade without a card
-  const price = s.prices[a.sym];
+  const price = s.prices[sym];
   if (qty > 0) {
-    const cost = qty * price;
-    if (cost > p.cash) throw new Error(`That costs ${money(cost)} and you have ${money(p.cash)}. Borrow first?`);
+    const fee = tradeFee(qty * price);
+    const cost = qty * price + fee;
+    if (cost > p.cash) throw new Error(`That costs ${money(cost)} with the fee, and you have ${money(p.cash)}. Borrow first?`);
+    if (!s.market) s.freeTrade = false; // a retiree's one trade without a card
     p.cash -= cost;
-    const h = (p.stocks[a.sym] ||= { qty: 0, paid: 0 });
+    const h = (p.stocks[sym] ||= { qty: 0, paid: 0, div: 0 });
     h.qty += qty;
     h.paid += cost;
-    s.traded.push(a.sym);
-    note(s, `${p.name} buys ${count(qty)} ${a.sym} at ${money(price)}.`);
+    h.div = isIndex(sym) ? s.indexDividend : s.cos[sym].dividend;
+    s.traded.push(sym);
+    note(s, `${p.name} buys ${count(qty)} ${sym} at ${money(price)} (${money(fee)} fee).`);
     return;
   }
-  const h = p.stocks[a.sym];
+  const h = p.stocks[sym];
   const n = -qty;
-  if (!h || n > h.qty) throw new Error(`You have ${h?.qty || 0} ${a.sym}.`);
+  if (!h || n > h.qty) throw new Error(`You have ${h?.qty || 0} ${sym}.`);
+  if (!s.market) s.freeTrade = false;
+  sellShares(s, p, sym, n);
+}
+
+// Sell n shares at today's price, less the fee.
+function sellShares(s, p, sym, n) {
+  const h = p.stocks[sym];
+  const price = s.prices[sym];
+  const fee = tradeFee(n * price);
   const avg = h.paid / h.qty;
   h.qty -= n;
   h.paid -= avg * n;
-  if (!h.qty) delete p.stocks[a.sym];
-  p.cash += n * price;
-  note(s, `${p.name} sells ${count(n)} ${a.sym} at ${money(price)} for ${money(n * price)}.`);
-}
-
-function split(s, c) {
-  for (const p of s.players) {
-    const h = p.stocks[c.sym];
-    if (!h) continue;
-    h.qty = Math.floor(h.qty * c.ratio);
-    if (!h.qty) delete p.stocks[c.sym];
-  }
-  note(s, c.ratio > 1 ? `${STOCKS[c.sym].name} splits 2 for 1: holders' shares double.` : `${STOCKS[c.sym].name} reverse-splits 1 for 2: holders' shares halve.`);
+  if (!h.qty) delete p.stocks[sym];
+  p.cash += n * price - fee;
+  note(s, `${p.name} sells ${count(n)} ${sym} at ${money(price)} for ${money(n * price - fee)} (after a ${money(fee)} fee).`);
 }
 
 // Casino: play a chip and place your bet; then everyone else still working may place one bet.
@@ -1483,27 +1633,27 @@ function dealMove(s, p) {
   return options[0]?.move || null;
 }
 
-// Shares to sell: at the top of their range, or worth twice what they paid (the income fund is kept).
+// Computer players buy and hold. They take profits on a company that has doubled (never on the index fund), and
+// otherwise leave their shares alone.
 function shareSale(s, p) {
   for (const [sym, h] of Object.entries(p.stocks)) {
-    const info = STOCKS[sym];
-    const price = s.prices[sym];
-    if (!info.dividend && (price >= info.high || price >= (h.paid / h.qty) * 2)) return { type: 'trade', sym, qty: -h.qty };
+    if (!isIndex(sym) && s.prices[sym] >= (h.paid / h.qty) * 2) return { type: 'trade', sym, qty: -h.qty };
   }
   return null;
 }
 
-// Shares to buy: any stock at the bottom of its range, with spare cash (the income fund with more of it). Once a turn.
+// Shares to buy, once a turn: half their spare cash (above a few months of expenses and what a small deal needs) goes
+// into the index fund; bold players put it into a speculative company instead.
+export const INVEST_KEEP = 4000;
 function shareBuy(s, p) {
   const st = styleOf(p);
-  for (const [sym, info] of Object.entries(STOCKS)) {
-    const price = s.prices[sym];
-    if (price > info.low || s.traded.includes(sym)) continue;
-    const budget = info.dividend ? p.cash - expenses(p) * 2 : (p.cash - expenses(p) * (1 + st.reserve)) / 2;
-    const qty = info.dividend ? Math.floor(budget / price) : Math.floor(budget / price / 100) * 100;
-    if (qty > 0) return { type: 'trade', sym, qty };
-  }
-  return null;
+  const spare = p.cash - expenses(p) * (2 + st.reserve) - INVEST_KEEP;
+  if (spare < 2000) return null;
+  const spec = p.style === 'bold' && listed(s).filter((co) => co.type === 'spec').sort((x, y) => s.prices[x.sym] - s.prices[y.sym])[0];
+  const sym = spec ? spec.sym : INDEX.sym;
+  if (s.traded.includes(sym)) return null;
+  const qty = Math.floor(spare / 2 / (s.prices[sym] * (1 + TRADE_FEE)));
+  return qty > 0 ? { type: 'trade', sym, qty } : null;
 }
 
 // When to play opportunities: three for a large deal once they could pay for a typical one (cash, savings, and the
@@ -1709,7 +1859,7 @@ function publicPlayer(s, p) {
     toys: p.toys,
     upkeep: upkeep(p),
     handSize: p.hand.length,
-    stocks: Object.entries(p.stocks).map(([sym, h]) => ({ sym, name: STOCKS[sym].name, qty: h.qty, avg: Math.round((h.paid / h.qty) * 100) / 100, price: s.prices[sym], dividend: STOCKS[sym].dividend || 0 })),
+    stocks: Object.entries(p.stocks).map(([sym, h]) => ({ sym, name: stockName(s, sym), qty: h.qty, avg: Math.round((h.paid / h.qty) * 100) / 100, price: s.prices[sym], dividend: h.div || 0 })),
     maxLoan: maxLoan(p),
   };
 }
@@ -1726,6 +1876,13 @@ function handCard(s, p, c) {
     if (card) out.fee = transferFee(card);
   }
   return out;
+}
+
+// The market for the screen: the index fund first, then each company with its type, price, dividend and history.
+function marketView(s) {
+  const index = { sym: INDEX.sym, name: INDEX.name, index: true, type: 'Index fund', text: 'Holds every company on the market, weighted by size: it moves with the market and pays out its dividends.', price: s.prices[INDEX.sym], move: s.moves[INDEX.sym] || 0, dividend: s.indexDividend, history: s.indexHistory };
+  const cos = listed(s).map((co) => ({ sym: co.sym, name: co.name, type: COMPANY_TYPES[co.type].name, kind: co.type, text: COMPANY_TYPES[co.type].text, price: s.prices[co.sym], move: s.moves[co.sym] || 0, dividend: co.dividend, history: co.history }));
+  return [index, ...cos];
 }
 
 export function view(s, playerId = null) {
@@ -1772,7 +1929,9 @@ export function view(s, playerId = null) {
     casino: s.casino,
     offer: s.offer,
     sizes: SIZES,
-    prices: Object.entries(STOCKS).map(([sym, st]) => ({ sym, name: st.name, price: s.prices[sym], move: s.moves[sym] || 0, low: st.low, high: st.high, step: st.step, dividend: st.dividend || 0 })),
+    prices: marketView(s),
+    tradeFee: TRADE_FEE,
+    crash: s.crash === s.round,
     deckLeft: s.decks.deck.length || FULL.deck.length,
     handLimit: HAND_LIMIT,
     draw: DRAW,

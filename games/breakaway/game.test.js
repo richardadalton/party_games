@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setup, action, bot, hostAction, view, worth, standings, hustlePay, passive, expenses, payday, maxLoan, offerFor, tierOf, usedPrice, usedUpkeep, RESALES, SYMBOLS, disciplineNeed, JOBS, BETS, HAND_LIMIT, START_HAND, DECK, isKeeper, sizeOf } from './game.js';
+import { COMPANY_TYPES, setup, action, bot, hostAction, view, worth, standings, hustlePay, passive, expenses, payday, maxLoan, offerFor, tierOf, usedPrice, usedUpkeep, RESALES, SYMBOLS, disciplineNeed, JOBS, BETS, HAND_LIMIT, START_HAND, DECK, isKeeper, sizeOf } from './game.js';
 
 const two = [{ id: 'p1', name: 'Ann' }, { id: 'p2', name: 'Bob' }];
 
@@ -256,8 +256,28 @@ test('house and condo buyers offer a percentage of what the owner paid, rounded 
   assert.equal(offerFor({ ...card, pct: -0.15 }, { type: 'house', price: 60000 }), 51000);
 });
 
-test('stocks: trading takes a market card (your play), then buy and sell freely that turn', () => {
+// A known market: every company steady at a fair value of $100 and a price of $100, the index at $100.
+function steadyMarket(s) {
+  for (const co of Object.values(s.cos)) Object.assign(co, { type: 'steady', fair: 100, stray: 0, dividend: 1, shares: 1, history: [100] });
+  for (const sym of Object.keys(s.cos)) s.prices[sym] = 100;
+  Object.assign(s, { index: 100, indexDividend: 2, indexHistory: [100] });
+  s.prices.MKT = 100;
+}
+// Run code with Math.random fixed.
+function withRandom(r, f) {
+  const rnd = Math.random;
+  Math.random = typeof r === 'function' ? r : () => r;
+  try {
+    return f();
+  } finally {
+    Math.random = rnd;
+  }
+}
+
+test('stocks: trading takes a market card (your play) and costs a 2% fee each way', () => {
   const s = fresh();
+  steadyMarket(s);
+  s.cos.QLN.dividend = 0;
   const a = ann(s);
   turn(s, a, quiet);
   a.hand = [];
@@ -266,39 +286,112 @@ test('stocks: trading takes a market card (your play), then buy and sell freely 
   const [market, hustle] = give(s, a, { kind: 'market' }, { kind: 'hustle' });
   action(s, 'p1', { type: 'play', card: market.id });
   assert.equal(view(s).marketOpen, true);
-  assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 2000 }), /costs \$10,000/);
+  assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 2000 }), /costs \$10,200 with the fee/);
   action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 1000 });
-  assert.equal(a.cash, 5720 - 5000);
+  assert.equal(a.cash, 5720 - 5000 - 100);
   s.prices.QLN = 25;
   assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: -2000 }), /You have 1000 QLN/);
   action(s, 'p1', { type: 'trade', sym: 'QLN', qty: -400 });
-  assert.equal(a.cash, 720 + 10000);
+  assert.equal(a.cash, 620 + 10000 - 200);
   assert.equal(a.stocks.QLN.qty, 600);
+  assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'NOPE', qty: 1 }), /No such stock/);
   assert.throws(() => action(s, 'p1', { type: 'play', card: hustle.id }), /made your play/); // the market was the play
   a.hand = [];
   action(s, 'p1', { type: 'end' });
   assert.equal(view(s).marketOpen, false); // closed again on the next turn
-  turn(s, bob(s), [{ kind: 'split', sym: 'QLN', ratio: 2 }, OPP]);
-  assert.equal(a.stocks.QLN.qty, 1200);
 });
 
-test('prices move a step at the start of every turn, within their range', () => {
+test('the index fund pays its dividend as passive income; so do companies', () => {
   const s = fresh();
+  steadyMarket(s);
+  const a = ann(s);
+  turn(s, a, quiet);
+  a.hand = [];
+  const before = passive(a);
+  action(s, 'p1', { type: 'play', card: give(s, a, { kind: 'market' })[0].id });
+  a.cash = 100000;
+  action(s, 'p1', { type: 'trade', sym: 'MKT', qty: 100 });
+  action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 50 });
+  assert.equal(passive(a), before + 100 * 2 + 50 * 1);
+  const me = view(s, 'p1').me;
+  assert.deepEqual(me.stocks.map((h) => [h.sym, h.name, h.qty, h.dividend]), [['MKT', 'Market Index Fund', 100, 2], ['QLN', 'Quillon Tech', 50, 1]]);
+});
+
+test('prices move once a year, at the start of each round, not every turn', () => {
+  const s = fresh();
+  steadyMarket(s);
   turn(s, ann(s), quiet);
-  s.prices.QLN = 30;
-  s.prices.GFG = 10;
-  const rnd = Math.random;
-  Math.random = () => 0.5; // up a step
+  withRandom(0.5, () => action(s, 'p1', { type: 'end' })); // on to Bob, same round: nothing moves
+  assert.equal(s.prices.QLN, 100);
+  turn(s, bob(s), quiet);
+  // 0.5 everywhere: no crash, no surprises, so each company grows along its curve (5.5% a year, less a little).
+  withRandom(0.5, () => action(s, 'p2', { type: 'end' }));
+  assert.equal(s.round, 2);
+  assert.equal(s.prices.QLN, 106);
+  const t = view(s).prices.find((x) => x.sym === 'QLN');
+  assert.deepEqual([t.type, t.move, t.history], ['Steady grower', 6, [100, 106]]);
+  assert.equal(view(s).prices[0].sym, 'MKT'); // the index fund comes first, and moves with the market
+  assert.equal(s.prices.MKT, 106);
+});
+
+test('a crash knocks prices down, hardest for the riskiest; a company that goes bust is replaced', () => {
+  const s = fresh();
+  steadyMarket(s);
+  s.cos.ORB.type = 'bluechip';
+  s.cos.GFG.type = 'spec';
+  const a = ann(s);
+  a.stocks.TDE = { qty: 10, paid: 1000, div: 1 };
+  turn(s, a, quiet);
+  action(s, 'p1', { type: 'end' });
+  turn(s, bob(s), quiet);
+  // The first number picks a crash (and its depth); then 0.5 (no surprises), except TDE goes bust.
+  let n = 0;
+  const steady = COMPANY_TYPES.steady.bust;
   try {
-    action(s, 'p1', { type: 'end' });
+    withRandom(() => (n++ === 0 ? 0 : 0.5), () => {
+      COMPANY_TYPES.steady.bust = 0.6; // > 0.5: every steady company goes bust
+      s.cos.QLN.type = s.cos.NGR.type = s.cos.BWU.type = 'cashcow';
+      action(s, 'p2', { type: 'end' });
+    });
   } finally {
-    Math.random = rnd;
+    COMPANY_TYPES.steady.bust = steady;
   }
-  assert.equal(s.prices.QLN, 30); // already at the top
-  assert.equal(s.prices.GFG, 15);
-  assert.equal(s.prices.TDE, 20);
-  const t = view(s).prices.find((x) => x.sym === 'TDE');
-  assert.equal(t.move, 5);
+  assert.ok(s.log.some((l) => l.includes('crashes')));
+  assert.equal(view(s).crash, true);
+  // A crash of 25% (the shallowest) cuts prices by their exposure to the market: blue chips half as hard, speculative 1.6×.
+  const drop = (sym) => 100 - s.prices[sym];
+  assert.ok(drop('GFG') > drop('ORB') && drop('ORB') > drop('QLN') && drop('QLN') > 0);
+  assert.equal(s.prices.TDE, undefined);
+  assert.equal(a.stocks.TDE, undefined);
+  assert.ok(s.log.some((l) => l.includes('Tidewater Energy (TDE) goes bust') && l.includes('Ann loses everything in it')));
+  assert.ok(s.log.some((l) => l.includes('Lumen Games (LMN) lists')));
+  assert.equal(view(s).prices.length, 7); // still six companies and the index
+  assert.ok(s.prices.MKT < 100);
+});
+
+test('company news moves one company’s price', () => {
+  const s = fresh();
+  steadyMarket(s);
+  turn(s, ann(s), [{ kind: 'news', good: true }, OPP]); // random 0: the first company, the first headline
+  assert.equal(s.prices.QLN, 120);
+  assert.equal(s.card.sym, 'QLN');
+  assert.equal(s.cos.QLN.dividend, 1.2);
+  assert.ok(s.log.some((l) => l.includes('Quillon Tech (QLN): record profits. Shares jump from $100 to $120')));
+  assert.ok(s.prices.MKT > 100);
+});
+
+test('short of money with the bank tapped out, shares are sold before property', () => {
+  const s = fresh();
+  steadyMarket(s);
+  const a = ann(s);
+  a.cash = 0;
+  a.salary = 0; // payday is negative, so the bank won't lend
+  a.stocks.MKT = { qty: 100, paid: 10000, div: 0 };
+  a.assets.push({ id: 1, type: 'land', title: 'Land', price: 1000, down: 1000, mortgage: 0, cf: 0, acres: 10 });
+  turn(s, a, quiet);
+  assert.ok(a.stocks.MKT.qty < 100 && a.stocks.MKT.qty > 0);
+  assert.equal(a.assets.length, 1);
+  assert.ok(s.log.some((l) => l.includes('Ann sells') && l.includes('MKT')));
 });
 
 test('balance transfer: credit cards cost nothing for three paydays, for a 3% fee', () => {

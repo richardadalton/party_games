@@ -31,6 +31,11 @@
 // Harbor Income Fund pays $36 a unit (was $15, which paid less than savings), net worth on screen, December 2026:
 //   cautious solo median 60 · balanced 57 · bold 55 · 4-player winner median 48 ·
 //   wins cautious 22% / balanced 26% / bold 28% of seats
+// A real stock market (fair-value curves by company type, crashes, busts, a 2% fee, an index fund in place of Harbor;
+// prices move once a year; bots buy and hold the index, bold ones a speculative company), December 2026: no change:
+//   cautious solo median 60 · balanced 57 · bold 55 · 4-player winner median 49 ·
+//   wins cautious 22% / balanced 27% / bold 27% of seats
+//   (the market alone: $100 in the index makes about 5.5% a year, dividends included: see the stocks section of game.js)
 // ("Richest at" games are balanced separately: see RETIREE_CARDS in game.js.)
 import { setup, action, bot, BOT_STYLES, START_AGE, JOBS } from '../games/breakaway/game.js';
 
