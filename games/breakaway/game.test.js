@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { COMPANY_TYPES, setup, action, bot, hostAction, view, worth, standings, hustlePay, passive, expenses, payday, maxLoan, offerFor, tierOf, usedPrice, usedUpkeep, RESALES, SYMBOLS, disciplineNeed, JOBS, BETS, HAND_LIMIT, START_HAND, DECK, isKeeper, sizeOf } from './game.js';
+import { COMPANY_TYPES, setup, action, bot, hostAction, view, worth, standings, consultPay, PENSION, passive, expenses, payday, maxLoan, offerFor, tierOf, usedPrice, usedUpkeep, RESALES, SYMBOLS, disciplineNeed, JOBS, BETS, HAND_LIMIT, START_HAND, DECK, isKeeper, sizeOf } from './game.js';
 
 const two = [{ id: 'p1', name: 'Ann' }, { id: 'p2', name: 'Bob' }];
 
@@ -117,10 +117,10 @@ test('one opportunity turns up a small deal for everyone to see; buy it for the 
   a.hand = [];
   assert.throws(() => action(s, 'p1', { type: 'opportunity', size: 'small' }), /takes 1 opportunity card/);
   assert.throws(() => action(s, 'p1', { type: 'buy' }), /opportunity card to turn up a deal first/);
-  give(s, a, OPP, { kind: 'hustle' });
+  give(s, a, OPP, { kind: 'charity' });
   action(s, 'p1', { type: 'opportunity', size: 'small' });
   assert.equal(s.phase, 'deal');
-  assert.deepEqual(a.hand.map((c) => c.kind), ['hustle']); // the opportunity is spent
+  assert.deepEqual(a.hand.map((c) => c.kind), ['charity']); // the opportunity is spent
   assert.equal(view(s).offer.title, '2-bed house'); // the table sees the deal
   assert.equal(s.dealCard.kind, 'offer');
   assert.throws(() => action(s, 'p1', { type: 'end' }), /Buy the deal or pass/);
@@ -174,11 +174,11 @@ test('one play a turn: one kind of card; money moves are free', () => {
   turn(s, a, quiet);
   a.hand = [];
   a.cash = 20000;
-  const [hustle] = give(s, a, OPP, { kind: 'hustle' }, { kind: 'negotiate' }).slice(1);
+  const [charity] = give(s, a, OPP, { kind: 'charity' }, { kind: 'negotiate' }).slice(1);
   action(s, 'p1', { type: 'opportunity', size: 'small' });
   action(s, 'p1', { type: 'buy', negotiate: true }); // negotiate goes with the deal
   assert.equal(a.assets.length, 1);
-  assert.throws(() => action(s, 'p1', { type: 'play', card: hustle.id }), /made your play this turn/);
+  assert.throws(() => action(s, 'p1', { type: 'play', card: charity.id }), /made your play this turn/);
   action(s, 'p1', { type: 'invest', amount: 1000 });
   action(s, 'p1', { type: 'payoff', id: 'card' });
   action(s, 'p1', { type: 'borrow', amount: 1000 });
@@ -187,7 +187,7 @@ test('one play a turn: one kind of card; money moves are free', () => {
   turn(s, bob(s), quiet);
   action(s, 'p2', { type: 'end' });
   turn(s, a, quiet);
-  action(s, 'p1', { type: 'play', card: hustle.id }); // a new turn, a new play
+  action(s, 'p1', { type: 'play', card: charity.id }); // a new turn, a new play
 });
 
 test('short of the down payment, borrow while the deal is on offer, then buy', () => {
@@ -282,20 +282,25 @@ test('stocks: trading takes a market card (your play) and costs a 2% fee each wa
   turn(s, a, quiet);
   a.hand = [];
   s.prices.QLN = 5;
-  assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 100 }), /market card/);
-  const [market, hustle] = give(s, a, { kind: 'market' }, { kind: 'hustle' });
+  // Everyone gets one trade a turn without a card.
+  assert.equal(view(s).freeTrade, true);
+  action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 100 });
+  assert.equal(a.cash, 5720 - 500 - 10);
+  assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 100 }), /one trade this turn/);
+  // A market card opens it for as many as you like.
+  const [market, charity] = give(s, a, { kind: 'market' }, { kind: 'charity' });
   action(s, 'p1', { type: 'play', card: market.id });
   assert.equal(view(s).marketOpen, true);
   assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 2000 }), /costs \$10,200 with the fee/);
   action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 1000 });
-  assert.equal(a.cash, 5720 - 5000 - 100);
+  assert.equal(a.cash, 5210 - 5000 - 100);
   s.prices.QLN = 25;
-  assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: -2000 }), /You have 1000 QLN/);
+  assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: -2000 }), /You have 1100 QLN/);
   action(s, 'p1', { type: 'trade', sym: 'QLN', qty: -400 });
-  assert.equal(a.cash, 620 + 10000 - 200);
-  assert.equal(a.stocks.QLN.qty, 600);
+  assert.equal(a.cash, 110 + 10000 - 200);
+  assert.equal(a.stocks.QLN.qty, 700);
   assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'NOPE', qty: 1 }), /No such stock/);
-  assert.throws(() => action(s, 'p1', { type: 'play', card: hustle.id }), /made your play/); // the market was the play
+  assert.throws(() => action(s, 'p1', { type: 'play', card: charity.id }), /made your play/); // the market was the play
   a.hand = [];
   action(s, 'p1', { type: 'end' });
   assert.equal(view(s).marketOpen, false); // closed again on the next turn
@@ -802,18 +807,31 @@ test('charity: give 10% of your income; for three turns draw two cards and keep 
   action(s, 'p1', { type: 'end' });
   turn(s, bob(s), quiet);
   action(s, 'p2', { type: 'end' });
-  turn(s, a, [OPP, { kind: 'hustle' }, { kind: 'baby' }]);
-  assert.deepEqual(a.hand.map((c) => c.kind), ['opportunity', 'hustle']); // both kept
+  turn(s, a, [OPP, { kind: 'negotiate' }, { kind: 'baby' }]);
+  assert.deepEqual(a.hand.map((c) => c.kind), ['opportunity', 'negotiate']); // both kept
   assert.equal(a.kids, 0); // the third card stays in the deck
   assert.equal(a.charity, 2);
 });
 
-test('side hustle: half a month’s salary now', () => {
-  const s = fresh();
-  turn(s, ann(s), quiet);
-  const [h] = give(s, ann(s), { kind: 'hustle' });
-  action(s, 'p1', { type: 'play', card: h.id });
-  assert.equal(ann(s).cash, 5720 + 1000);
+test('consulting: only retirees can take it; it pays a month of their old salary, after tax', () => {
+  const s = fresh({ end: 85 });
+  const a = ann(s);
+  turn(s, a, [{ kind: 'consult' }, OPP]); // a worker has a job already: the card is gone, and that's their draw
+  assert.deepEqual(a.hand, []);
+  assert.equal(a.cash, 5720);
+  assert.equal(s.card.kind, 'consult');
+  assert.deepEqual(view(s).drawn, [{ kind: 'consult' }]);
+  assert.ok(s.log.some((l) => l.includes('offered consulting work, but they already have a job')));
+  const [c] = give(s, a, { kind: 'consult' });
+  a.hand = [c];
+  assert.throws(() => action(s, 'p1', { type: 'play', card: c.id }), /for retirees/);
+  a.assets.push({ id: 1, type: 'business', title: 'Car wash', price: 150000, down: 30000, mortgage: 120000, cf: 1200 });
+  action(s, 'p1', { type: 'retire' });
+  const cash = a.cash;
+  assert.equal(consultPay(a), 1900 - 290);
+  action(s, 'p1', { type: 'play', card: c.id });
+  assert.equal(a.cash, cash + 1610);
+  assert.ok(s.log.some((l) => l.includes('consulting job as a barista')));
 });
 
 test('casino: a chip places your bet; then everyone else may place one bet too', () => {
@@ -925,12 +943,13 @@ test('richest at 65: nobody is forced to retire on the last turn, so the last pa
   assert.equal(view(fresh({ end: 75 }), 'p1').me.retireAge, 65);
 });
 
-test('richest at: retiring is a choice once passive income beats expenses, and ends your job', () => {
+test('richest at: retiring is a choice once passive income beats expenses; a pension replaces the salary', () => {
   const s = fresh({ end: 85 });
   const a = ann(s);
+  a.kids = 1;
   turn(s, a, quiet);
   assert.throws(() => action(s, 'p1', { type: 'retire' }), /passive income beats/);
-  a.assets.push({ id: 1, type: 'business', title: 'Car wash', price: 150000, down: 30000, mortgage: 120000, cf: 1200 });
+  a.assets.push({ id: 1, type: 'business', title: 'Car wash', price: 150000, down: 30000, mortgage: 120000, cf: 1300 });
   action(s, 'p1', { type: 'end' });
   assert.notEqual(s.phase, 'over');
   assert.equal(a.retiredAt, undefined); // still working: it's a choice
@@ -940,34 +959,18 @@ test('richest at: retiring is a choice once passive income beats expenses, and e
   turn(s, a, quiet);
   action(s, 'p1', { type: 'retire' });
   assert.equal(a.retiredAt, 26); // a year on
-  assert.equal(a.salary, 0);
+  assert.equal(a.salary, PENSION); // the same pension for everyone
   assert.equal(a.tax, 0);
+  assert.equal(a.grown, true); // and no children to pay for
   assert.equal(a.job, 'Retired barista');
-  assert.equal(payday(a), 1200 - (420 + 310 + 90 + 70));
-  assert.equal(hustlePay(a), 1000); // a side hustle pays on the old salary
+  assert.equal(payday(a), PENSION + 1300 - (420 + 310 + 90 + 70));
+  assert.equal(view(s, 'p1').players[0].onPension, true);
   action(s, 'p1', { type: 'end' });
   turn(s, bob(s), quiet);
   action(s, 'p2', { type: 'end' });
-  // A retiree can't be laid off, and gets one share trade a turn without a market card.
+  // A retiree can't be laid off.
   turn(s, a, [{ kind: 'laidoff' }, OPP]);
   assert.equal(a.skip, 0);
-  assert.equal(view(s).freeTrade, true);
-  s.prices.QLN = 10;
-  action(s, 'p1', { type: 'trade', sym: 'QLN', qty: 10 });
-  assert.equal(a.stocks.QLN.qty, 10);
-  // One trade a turn without a card; a market card opens it for more.
-  assert.throws(() => action(s, 'p1', { type: 'trade', sym: 'QLN', qty: -10 }), /one trade/);
-  const market = give(s, a, { kind: 'market' })[0];
-  action(s, 'p1', { type: 'play', card: market.id });
-  action(s, 'p1', { type: 'trade', sym: 'QLN', qty: -5 });
-  action(s, 'p1', { type: 'trade', sym: 'QLN', qty: -5 });
-  assert.equal(a.stocks.QLN, undefined);
-  // Someone still working still needs a market card.
-  action(s, 'p1', { type: 'end' });
-  turn(s, bob(s), quiet);
-  assert.equal(view(s).marketOpen, false);
-  assert.equal(view(s).freeTrade, false);
-  assert.throws(() => action(s, 'p2', { type: 'trade', sym: 'QLN', qty: 10 }), /market card/);
 });
 
 test('from 65 children are grown: they cost nothing, and a new baby is a grandchild', () => {
@@ -991,7 +994,7 @@ test('richest at: everyone still working retires at 65', () => {
   s.round = 41; // 65
   turn(s, ann(s), quiet);
   assert.equal(ann(s).retiredAt, 65);
-  assert.equal(ann(s).salary, 0);
+  assert.equal(ann(s).salary, PENSION);
   assert.notEqual(s.phase, 'over');
 });
 

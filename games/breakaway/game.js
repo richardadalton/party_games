@@ -19,7 +19,8 @@
 // (one bet; then everyone else may place one bet too, and the odds favour the house); balance transfer (your credit
 // cards cost nothing for three paydays, for a 3% fee); charity (give 10% of your income:
 // for three turns draw two cards and keep both); negotiate (25% off a deal's down payment:
-// a cut in the price, so you own it for less than it's worth); side hustle (cash now).
+// a cut in the price, so you own it for less than it's worth); consulting (retirees only: a month of their old salary,
+// after tax).
 // Splurges are sized to your lifestyle (income). Money in the savings fund buys a roll to resist (cash in hand doesn't:
 // saving is a conscious choice): half a month of expenses 5+, a month 4+, two months 3+, three months 2+. Pay up, or finance the big ones; what you can't cover in cash goes on the credit cards. Some
 // splurges are status symbols: see SYMBOLS.
@@ -37,8 +38,10 @@
 // Two ways to play: "First to retirement" ends the game when someone breaks away. "Richest at" plays on to an age (65
 // by default) and the highest net worth wins. There, retiring is a choice: once your passive income beats your expenses
 // you may retire, and at 65 everyone still working must (the game can run on to 75, so plan for it). Retiring ends your
-// salary, but you have time on your hands: a share trade every turn, without a market card. So it's two good roads:
-// keep working and investing your salary, or retire and play the market.
+// salary: you get the state pension instead (the same for everyone, about what a low-paid job pays), pay no tax, and your
+// children are grown and gone. Retirees can take consulting work (a card only they can draw) at their old salary. So
+// low earners lose little by retiring early, and high earners give up a lot: two good roads, keep earning or get out.
+// Everyone may make one share trade a turn; a market card opens the market for as many as you like.
 // Net worth is marked to market: shares at today's price (prices move once a year), property and businesses at what was
 // paid for them, your home at its value when you took the job, cash and savings at face value, less every debt.
 
@@ -78,13 +81,11 @@ export const RETIRE_AGE = 65;
 const mustRetire = (s) => s.goal === 'richest' && START_AGE + s.rounds - 1 > RETIRE_AGE;
 // From 65 your children are grown: they cost nothing, and no more babies.
 export const GROWN_AGE = 65;
-// Retirees have time to watch the market: one share trade a turn (one buy or one sell) without a market card; a market
-// card still opens it for as many as they like. Balanced by simulation (December 2026), 4-player games, two players
-// retiring as soon as they could against two working to 65:
-//   - computer players as they are: 42% / 58% with no perk, 47 / 53 with one free trade a turn
-//   - everyone given $100,000 when first eligible to retire, all trading hard (buy at 5, else 10; sell at 25+, or +5):
-//     52 / 48 with one free trade (53 / 47 at 75); 61 / 39 with the market fully open to retirees, too strong, because
-//     market cards are scarce (a worker plays fewer than one a game once eligible).
+// Retiring in a "Richest at" game: a state pension in place of the salary (the same for everyone), no tax, and no
+// children to pay for. Consulting cards, which only retirees draw, pay a month of their old salary less its tax.
+export const PENSION = Number(globalThis.process?.env?.BA_PENSION) || 2000;
+export const CONSULT_CARDS = Number(globalThis.process?.env?.BA_CONSULT) || 3;
+export const consultPay = (p) => Math.max(0, (p.formerSalary || 0) - (p.formerTax || 0));
 export const DRAW = 1;
 // Opportunity cards: one turns up a small deal, three together a large one.
 export const SIZES = { small: { cards: 1, name: 'Small deal' }, large: { cards: 3, name: 'Large deal' } };
@@ -414,7 +415,7 @@ const KEEP = [
   ...many(4, { kind: 'casino' }),
   ...many(3, { kind: 'charity' }),
   ...many(3, { kind: 'negotiate' }),
-  ...many(3, { kind: 'hustle' }),
+  ...many(CONSULT_CARDS, { kind: 'consult' }),
   ...many(3, { kind: 'transfer' }),
   ...many(Number(globalThis.process?.env?.BA_MARKET) || 10, { kind: 'market' }),
 ];
@@ -441,10 +442,8 @@ const NOW = [
 ];
 
 export const DECK = [...KEEP, ...NOW];
-export const isKeeper = (c) => ['opportunity', 'market', 'sell', 'casino', 'charity', 'negotiate', 'hustle', 'transfer'].includes(c.kind);
+export const isKeeper = (c) => ['opportunity', 'market', 'sell', 'casino', 'charity', 'negotiate', 'consult', 'transfer'].includes(c.kind);
 export const NEGOTIATE_OFF = 0.25;
-// Retired players hustle on what their old job paid.
-export const hustlePay = (p) => Math.round((p.salary || p.formerSalary || 0) / 2 / 100) * 100;
 // Balance transfer: the credit cards cost nothing for a few paydays. The fee is added to the balance.
 export const TRANSFER_PAYDAYS = 3;
 export const TRANSFER_FEE = 0.03;
@@ -708,6 +707,10 @@ function note(s, text) {
 
 // Decks are arrays of cards; the top is the end. An empty deck is reshuffled from the full set.
 const FULL = { deck: DECK, small: DEALS.filter((d) => sizeOf(d) === 'small'), large: DEALS.filter((d) => sizeOf(d) === 'large'), splurges: SPLURGES };
+// Whether a drawn card goes into this player's hand. A consulting card is for retirees: a worker who draws one can't
+// take the work (they have a job), and it's gone.
+const keeps = (p, c) => isKeeper(c) && (c.kind !== 'consult' || !!p.retiredAt);
+
 function draw(s, deck) {
   if (!s.decks[deck].length) s.decks[deck] = shuffle(FULL[deck].map((c) => structuredClone(c)));
   const c = s.decks[deck].pop();
@@ -774,6 +777,8 @@ function bankrupt(s, p) {
   p.skip = 0;
   p.restarts = (p.restarts || 0) + 1;
   p.retiredAt = null; // back to work: they can retire again
+  p.pension = false;
+  p.grown = ageAt(s.round) >= GROWN_AGE;
   const j = pick(JOBS);
   startJob(p, j);
   note(s, `💥 ${p.name} goes bankrupt and loses everything. Fresh start as ${article(j.job)} ${j.job.toLowerCase()}, with ${money(p.cash)}.`);
@@ -841,7 +846,7 @@ export function setup(players, options = {}) {
     prices: {},
     moves: {},
     market: false, // the current player has played a market card: they may trade for the rest of the turn
-    freeTrade: false, // a retiree's one trade this turn without a market card ("Richest at")
+    freeTrade: false, // the current player's one share trade this turn without a market card
     traded: [], // stocks a computer player has bought this turn
     symbols: Object.fromEntries(SYMBOLS.map((y) => [y.key, { owner: null, sales: 0 }])),
     bankRate: BANK_RATE,
@@ -857,7 +862,7 @@ export function setup(players, options = {}) {
     const back = [];
     while (p.hand.length < START_HAND) {
       const c = draw(s, 'deck');
-      (isKeeper(c) ? p.hand : back).push(c);
+      (keeps(p, c) ? p.hand : back).push(c);
     }
     s.decks.deck = shuffle([...s.decks.deck, ...back]);
     note(s, `${p.name} is ${article(p.job)} ${p.job.toLowerCase()}: payday ${money(payday(p))}.`);
@@ -892,7 +897,7 @@ function collectPayday(s, p) {
 function resolveQueue(s, p) {
   while (s.queue.length) {
     const c = s.queue.shift();
-    if (isKeeper(c)) {
+    if (keeps(p, c)) {
       p.hand.push(c);
       continue;
     }
@@ -905,6 +910,10 @@ function resolveQueue(s, p) {
 // Something happens. Returns true if the player must decide (a splurge with finance, or a status symbol to buy).
 function happen(s, p, c) {
   switch (c.kind) {
+    case 'consult':
+      s.card = { ...c, by: p.id };
+      note(s, `💼 ${p.name} is offered consulting work, but they already have a job.`);
+      return false;
     case 'splurge': {
       const theme = draw(s, 'splurges');
       /** @type {any} */ // a splurge or a status symbol: the fields used below depend on which
@@ -1085,21 +1094,25 @@ function checkFree(s) {
   }
 }
 
-// Retiring ends the job: no salary, and no tax on it.
+// Retiring ends the job and its tax. In a "Richest at" game the state pension takes over from the salary, and the
+// children are grown and gone.
 function retire(s, p) {
   p.retiredAt = ageAt(s.round);
   p.formerSalary = p.salary;
+  p.formerTax = p.tax;
   p.formerJob = p.job;
   p.job = `Retired ${p.job.toLowerCase()}`;
   p.salary = 0;
   p.tax = 0;
-  if (s.goal === 'richest') note(s, `${p.name} lives on ${money(passive(p))} a month of passive income now: payday ${money(payday(p))}. Time on their hands: a share trade every turn.`);
+  if (s.goal !== 'richest') return;
+  p.salary = PENSION;
+  p.pension = true;
+  p.grown = true;
+  note(s, `${p.name} retires on a ${money(PENSION)} pension, with no tax to pay and no children to keep: payday ${money(payday(p))}.`);
 }
 
 // "Richest at": a player still working may retire once their passive income beats their expenses.
 export const canRetire = (s, p) => s.goal === 'richest' && !p.out && !p.retiredAt && passive(p) > expenses(p);
-// Retirees watch the market: a free trade every turn.
-export const retireeMarket = (s, p) => s.goal === 'richest' && !!p.retiredAt;
 
 function checkOver(s) {
   if (s.phase === 'over') return true;
@@ -1216,13 +1229,13 @@ function trade(s, p, a) {
   if (!isIndex(sym) && !Object.hasOwn(s.cos, sym)) throw new Error('No such stock.');
   const qty = Math.trunc(Number(a.qty));
   if (!qty) throw new Error('How many shares?');
-  if (!s.market && !s.freeTrade) throw new Error(retireeMarket(s, p) ? 'You’ve made your one trade this turn. Play a market card to trade more.' : 'Trading shares takes a market card.');
+  if (!s.market && !s.freeTrade) throw new Error(s.phase === 'draw' ? 'Draw first: then you may make one share trade.' : 'You’ve made your one trade this turn. Play a market card to trade more.');
   const price = s.prices[sym];
   if (qty > 0) {
     const fee = tradeFee(qty * price);
     const cost = qty * price + fee;
     if (cost > p.cash) throw new Error(`That costs ${money(cost)} with the fee, and you have ${money(p.cash)}. Borrow first?`);
-    if (!s.market) s.freeTrade = false; // a retiree's one trade without a card
+    if (!s.market) s.freeTrade = false; // the turn's one trade without a card
     p.cash -= cost;
     const h = (p.stocks[sym] ||= { qty: 0, paid: 0, div: 0 });
     h.qty += qty;
@@ -1421,8 +1434,8 @@ export function action(s, playerId, a = {}) {
       }
       const n = DRAW + (p.charity > 0 ? 1 : 0);
       s.queue = Array.from({ length: n }, () => draw(s, 'deck'));
-      s.drawn = s.queue.map((c) => ({ id: c.id, kind: c.kind, keep: isKeeper(c) }));
-      if (retireeMarket(s, p)) s.freeTrade = true;
+      s.drawn = s.queue.map((c) => ({ id: c.id, kind: c.kind, keep: keeps(p, c) }));
+      s.freeTrade = true; // everyone's one share trade this turn
       if (p.charity > 0) p.charity -= 1;
       note(s, `${p.name} draws ${n > 1 ? `${n} cards` : 'a card'}.`);
       resolveQueue(s, p);
@@ -1503,11 +1516,12 @@ export function action(s, playerId, a = {}) {
         takeCard(p, c.id);
         s.market = true;
         note(s, `📈 ${p.name} plays a market card: they may buy and sell shares this turn.`);
-      } else if (c.kind === 'hustle') {
+      } else if (c.kind === 'consult') {
+        if (!p.retiredAt) throw new Error('Consulting is for retirees.');
         takeCard(p, c.id);
-        const pay = hustlePay(p);
+        const pay = consultPay(p);
         p.cash += pay;
-        note(s, `${p.name} does a side hustle and makes ${money(pay)}.`);
+        note(s, `💼 ${p.name} takes a consulting job as a ${p.formerJob.toLowerCase()} and makes ${money(pay)} after tax.`);
       } else {
         throw new Error('That card is played another way.');
       }
@@ -1692,7 +1706,7 @@ function cardValue(p, c) {
       return p.assets.some((a) => offerFor(c, a) != null) ? 6 : 2;
     case 'negotiate':
       return 4;
-    case 'hustle':
+    case 'consult':
       return 9;
     case 'transfer':
       return p.debts.some((d) => d.id === 'card' && !d.free) ? 7 : 3;
@@ -1739,7 +1753,7 @@ function decide(s, p) {
 }
 
 // A computer player's one play a turn, best first: a good sale, cashing in shares, a deal, buying shares, a balance
-// transfer, a side hustle, charity, the casino.
+// transfer, consulting, charity, the casino.
 function bestPlay(s, p) {
   for (const c of p.hand.filter((x) => x.kind === 'sell')) {
     const sale = goodSale(p, c);
@@ -1753,8 +1767,8 @@ function bestPlay(s, p) {
   const transfer = p.hand.find((c) => c.kind === 'transfer');
   const card = p.debts.find((d) => d.id === 'card');
   if (transfer && card && !card.free && card.payment > transferFee(card) / TRANSFER_PAYDAYS) return { type: 'play', card: transfer.id };
-  const hustle = p.hand.find((c) => c.kind === 'hustle');
-  if (hustle) return { type: 'play', card: hustle.id };
+  const consult = p.retiredAt && p.hand.find((c) => c.kind === 'consult');
+  if (consult) return { type: 'play', card: consult.id };
   const charity = p.hand.find((c) => c.kind === 'charity');
   if (charity && !p.charity && p.cash - income(p) / 10 >= expenses(p) * 1.5) return { type: 'play', card: charity.id };
   const chip = p.hand.find((c) => c.kind === 'casino');
@@ -1839,6 +1853,7 @@ function publicPlayer(s, p) {
     payday: payday(p),
     kids: p.kids,
     grown: !!p.grown,
+    onPension: !!p.pension,
     charity: p.charity,
     skip: p.skip,
     free: p.free,
@@ -1869,7 +1884,7 @@ function handCard(s, p, c) {
   const out = { ...c };
   if (c.kind === 'sell') out.offers = p.assets.map((a) => ({ id: a.id, title: a.title, offer: offerFor(c, a), mortgage: a.mortgage, down: a.down, cf: a.cf })).filter((o) => o.offer != null);
   if (c.kind === 'charity') out.gift = Math.round(income(p) / 10);
-  if (c.kind === 'hustle') out.pay = hustlePay(p);
+  if (c.kind === 'consult') out.pay = consultPay(p);
   if (c.kind === 'transfer') {
     const card = p.debts.find((d) => d.id === 'card');
     Object.assign(out, { paydays: TRANSFER_PAYDAYS, feePct: TRANSFER_FEE, balance: card?.balance || 0, active: !!card?.free });
@@ -1904,6 +1919,7 @@ export function view(s, playerId = null) {
       richest: s.goal === 'richest',
       bankRate: rateOf(me),
       fundYield: FUND_YIELD,
+      pension: PENSION,
       canRetire: canRetire(s, me),
       retireAge: mustRetire(s) ? RETIRE_AGE : null,
       scrap: s.scrap?.id === me.id ? { cost: s.scrap.cost, name: s.scrap.name, upkeep: me.toys.find((t) => t.key === s.scrap.symbol && t.wreck).upkeep } : null,

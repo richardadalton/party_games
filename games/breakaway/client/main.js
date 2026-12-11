@@ -31,15 +31,16 @@ function retireShift(me, dPassive, dExpenses = 0) {
   if (me.retiredAt || me.canRetire || me.passive + dPassive <= me.expenses + dExpenses) return '';
   return me.richest ? '<b class="good">you could retire</b>' : '<b class="good">you retire and win!</b>';
 }
-// "Richest at": payday once the salary (and its tax) stops.
-const retiredPayday = (me) => me.payday - me.salary + me.tax;
+// "Richest at": payday once the salary (and its tax) stops, the pension starts and the children cost nothing.
+const kidsCost = (me) => (me.grown ? 0 : me.kids * me.perChild);
+const retiredPayday = (me) => me.payday - me.salary + me.tax + me.pension + kidsCost(me);
 function retireHtml(me) {
   if (!me.richest || me.retiredAt) return '';
   const after = retiredPayday(me);
-  const perks = 'Then you have time to watch the market: one share trade every turn without a market card (a market card still opens it for as many as you like)';
   if (me.canRetire) {
+    const kids = kidsCost(me) ? `, your children cost nothing (${money(kidsCost(me))} less)` : '';
     return `<div class="ba-retire"><button class="big wide" data-act="retire">🏖️ Retire</button>
-      <p class="small muted">Your ${money(me.salary)} salary stops (and its ${money(me.tax)} tax): payday ${money(me.payday)} → <b>${money(after)}</b>. ${perks}. You can’t go back to work.</p></div>`;
+      <p class="small muted">Your ${money(me.salary)} salary and its ${money(me.tax)} tax stop; you get a ${money(me.pension)} pension instead${kids}: payday ${money(me.payday)} → <b class="${after < me.payday ? 'bad' : 'good'}">${money(after)}</b>. Retirees can take consulting work at their old salary when the card comes up. You can’t go back to work.</p></div>`;
   }
   return '';
 }
@@ -71,7 +72,7 @@ const TYPE = { house: 'house', condo: 'condo', plex: 'plex', apartment: 'apartme
 // How things that happen at once look in the list of draws.
 const HAPPEN = {
   splurge: '🛍️ Splurge', news: '📰 Company news', boost: '📈 Boom', expense: '🔧 Repair bill',
-  rate: '🏦 Interest rates', shock: '📉 Market shock', baby: '👶 New baby', laidoff: '📦 Laid off',
+  rate: '🏦 Interest rates', shock: '📉 Market shock', baby: '👶 New baby', laidoff: '📦 Laid off', consult: '💼 Consulting',
 };
 
 const BET_NAMES = { evens: 'Over 7', boxcars: 'Boxcars', jackpot: 'Jackpot' };
@@ -155,6 +156,11 @@ function cardHtml(v, c) {
       label = 'Life';
       head = '👶 A new baby';
       body = `<p>Another mouth to feed: expenses go up for good.</p>`;
+      break;
+    case 'consult':
+      label = 'Life';
+      head = '💼 Consulting work';
+      body = '<p>Only a retiree can take it: anyone still working already has a job, so it passes them by.</p>';
       break;
     case 'laidoff':
       tone = 'market bad';
@@ -466,12 +472,12 @@ function handCardHtml(v, me, c, playing) {
     }
     case 'market':
       title = '📈 Market';
-      text = v.marketOpen ? 'The market is open: trade in Stocks below.' : `Buy and sell any shares at today’s prices, as many trades as you like, for the rest of this turn.${me.richest && me.retiredAt ? ' (Retired, you get one trade a turn without it.)' : ''}`;
+      text = v.marketOpen ? 'The market is open: trade in Stocks below.' : 'Buy and sell any shares at today’s prices, as many trades as you like, for the rest of this turn. (Without it, you get one trade a turn.)';
       if (canPlay && !v.marketOpen) acts = `<button class="primary" data-act="play" data-play="${c.id}">Open the market</button>`;
       break;
-    case 'hustle':
-      title = '💼 Side hustle';
-      text = `${money(c.pay)} now (half a month’s salary).`;
+    case 'consult':
+      title = '💼 Consulting';
+      text = `A month’s work at your old salary, after tax: ${money(c.pay)} now. Retirees only.`;
       if (canPlay) acts = `<button class="primary" data-act="play" data-play="${c.id}">Play: +${money(c.pay)}</button>`;
       break;
   }
@@ -556,12 +562,12 @@ function stocksHtml(v, me) {
         <button class="primary" data-act="trade" ${q ? '' : 'disabled'}>${q >= 0 ? `Buy ${count(q)} for ${money(value + fee(q))}` : `Sell ${count(-q)} for ${money(value - fee(q))}`}</button></div>
       ${q ? `<p class="small muted">${joinBits([`${money(fee(q))} fee included`, `cash ${money(me.cash - (q > 0 ? value + fee(q) : -(value - fee(q))))}`, t.dividend && `dividends ${flow(Math.round(q * t.dividend))}/mo`, t.dividend && retireShift(me, Math.round(q * t.dividend))])}</p>` : ''}` : ''}`;
   }
-  const retiree = me.richest && me.retiredAt;
+  const fee = `${Math.round(v.tradeFee * 100)}% fee each way`;
   const how = v.marketOpen
-    ? `<p class="small good">📈 The market is open: buy and sell as much as you like this turn (${Math.round(v.tradeFee * 100)}% fee each way).</p>`
+    ? `<p class="small good">📈 The market is open: buy and sell as much as you like this turn (${fee}).</p>`
     : me.myTurn && v.freeTrade
-      ? '<p class="small good">📈 You’re retired: one trade this turn (one buy or one sell). A market card opens the market for as many as you like.</p>'
-      : `<p class="muted small">Prices move once a year. ${retiree ? 'You’ve made your one trade this turn: play a market card to trade more.' : 'Play a market card to buy or sell.'}</p>`;
+      ? `<p class="small good">📈 One trade this turn (a buy or a sell, ${fee}). A market card opens the market for as many as you like.</p>`
+      : `<p class="muted small">Prices move once a year. ${me.myTurn && v.phase !== 'draw' ? 'You’ve made your one trade this turn: play a market card to trade more.' : 'One trade on your turn, or as many as you like with a market card.'}</p>`;
   return `<h3>Stocks</h3>${how}<div class="ba-stocks">${list}</div>${panel}`;
 }
 
@@ -645,7 +651,7 @@ function statementHtml(me) {
   const note = (t) => `<small class="muted"> · ${t}</small>`;
 
   const income = [
-    line(`Salary${note(esc(me.job))}`, money(me.salary)),
+    line(me.onPension ? `Pension${note('the same for everyone, no tax')}` : `Salary${note(esc(me.job))}`, money(me.salary)),
     ...me.assets.filter((a) => a.cf).map((a) => line(esc(a.title), flow(a.cf), a.cf < 0 ? 'bad' : 'good')),
     ...me.stocks.filter((s) => s.dividend).map((s) => line(`${s.sym} dividends`, flow(s.qty * s.dividend), 'good')),
     me.fund && line('Savings fund', flow(me.fundIncome), 'good'),
@@ -763,7 +769,7 @@ export function renderSeat(el, ctx) {
       <div class="ba-cashbox"><small>Cash</small><b>${money(me.cash)}</b></div></div>
     <div class="ba-bar big"><i style="width:${pct(me)}%"></i></div>
     <div class="row small"><span class="grow">Passive <b>${money(me.passive)}</b> of <b>${money(me.expenses)}</b></span>
-      <span class="muted">${me.retiredAt ? (me.richest ? 'Retired: no salary' : 'You’re free!') : me.canRetire ? 'You can retire' : `${money(me.expenses - me.passive + 1)} to go`}</span></div>
+      <span class="muted">${me.retiredAt ? (me.richest ? 'Retired, on a pension' : 'You’re free!') : me.canRetire ? 'You can retire' : `${money(me.expenses - me.passive + 1)} to go`}</span></div>
     ${me.retireAge && !me.retiredAt ? `<div class="small muted">You must retire at ${me.retireAge} (in ${me.retireAge - v.age} years): payday then <b class="${retiredPayday(me) < 0 ? 'bad' : ''}">${money(retiredPayday(me))}</b> at today’s numbers</div>` : ''}
     <div class="row small"><span class="grow">Net worth ${worthHtml(me)}</span>
       <span class="muted">${richest(v) ? `Richest at ${lastAge(v)} wins` : 'First to retire wins'}</span></div>

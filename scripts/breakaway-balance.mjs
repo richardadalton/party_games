@@ -36,7 +36,12 @@
 //   cautious solo median 60 · balanced 57 · bold 55 · 4-player winner median 49 ·
 //   wins cautious 22% / balanced 27% / bold 27% of seats
 //   (the market alone: $100 in the index makes about 5.5% a year, dividends included: see the stocks section of game.js)
-// ("Richest at" games are balanced separately: see RETIREE_CARDS in game.js.)
+// One share trade a turn for everyone (a market card for more), the side hustle gone (retirees get consulting cards
+// and a $2,000 pension instead), December 2026:
+//   cautious solo median 61 · balanced 58 · bold 54 · 4-player winner median 49 ·
+//   wins cautious 19% / balanced 25% / bold 31% of seats
+//   "Richest at": retiring as soon as you can against working to 65 wins 48% at 65, 49% at 75 and 85.
+// ("Richest at" games are balanced separately: see PENSION in game.js.)
 import { setup, action, bot, BOT_STYLES, START_AGE, JOBS } from '../games/breakaway/game.js';
 
 const N = Number(process.argv[2]) || 1000;
