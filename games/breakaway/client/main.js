@@ -272,6 +272,41 @@ function finalHtml(v, viewerId) {
   });
 }
 
+// Everyone's portfolio, revealed when the game ends: what they own (with its income), what they owe and what it adds up
+// to, in finishing order.
+function portfoliosHtml(v, viewerId) {
+  const note = (t) => `<small class="muted"> · ${t}</small>`;
+  const cards = v.standings
+    .map((id) => {
+      const p = player(v, id);
+      const owned = [
+        p.cash && row('Cash', money(p.cash)),
+        p.fund && row(`Savings fund${note(`${flow(p.fundIncome)}/mo`)}`, money(p.fund)),
+        ...p.stocks.map((st) => {
+          const g = Math.round(st.qty * (st.price - st.avg));
+          const bits = [`paid ${money(st.avg)}`, g && `<span class="${g < 0 ? 'bad' : 'good'}">${flow(g)}</span>`, st.dividend && `${flow(st.qty * st.dividend)}/mo`].filter(Boolean);
+          return row(`${count(st.qty)} ${esc(st.sym)}${note(bits.join(', '))}`, money(st.qty * st.price));
+        }),
+        p.home && row('Home', money(p.home)),
+        ...p.assets.map((a) => row(`${esc(a.title)}${note(`${flow(a.cf)}/mo${a.mortgage ? `, owes ${money(a.mortgage)}` : ''}`)}`, money(a.price))),
+        ...p.toys.map((t) => row(`${t.icon} ${esc(t.name)}${note(`${money(t.upkeep)}/mo upkeep${t.wreck ? ', worn out' : ''}`)}`, '—')),
+      ].filter(Boolean);
+      const owed = [
+        ...p.debts.map((d) => row(esc(d.name), money(d.balance), 'bad')),
+        p.loan && row('Bank loan', money(p.loan), 'bad'),
+      ].filter(Boolean);
+      const mortgages = p.assets.reduce((t, a) => t + (a.mortgage || 0), 0);
+      return `<div class="panel ba-portfolio ${v.winners.includes(id) ? 'win' : ''}" style="--c:${colorOf(v, id)}">
+        <div class="row"><i class="ba-token">${esc(p.name[0])}</i><b class="grow">${nameOf(v, id, viewerId)} <span class="muted small">${esc(p.job)}</span></b>${worthHtml(p)}</div>
+        ${owned.join('') || '<p class="muted small">Owns nothing.</p>'}
+        ${mortgages ? row('Mortgages', money(mortgages), 'bad') : ''}${owed.join('')}
+        ${row(`Passive income${note(`against ${money(p.expenses)}/mo expenses`)}`, `${money(p.passive)}/mo`, 'total')}
+      </div>`;
+    })
+    .join('');
+  return `<section class="ba-portfolios"><h3>Portfolios</h3><div class="ba-portfolio-grid">${cards}</div></section>`;
+}
+
 // "You retired at 47!", "Ann is the richest at 65: $1,234,000", ...
 function winnerTitle(v, viewerId, bang = '') {
   const w = v.winners[0];
@@ -367,7 +402,7 @@ export function renderBoard(el, ctx) {
   const goal = richest(v) ? `Richest at <b>${lastAge(v)}</b>` : '<b>First to retire</b>';
   const facts = `<span>${goal}</span><span>Bank rate <b>${Math.round(v.bankRate * 100)}%</b></span><span>Age <b>${v.age}</b></span>`;
   el.innerHTML = `${boardHead(ctx, 'Breakaway', '', facts)}
-    ${v.phase === 'over' ? finalHtml(v, null) : ''}
+    ${v.phase === 'over' ? finalHtml(v, null) + portfoliosHtml(v, null) : ''}
     <div class="ba-layout">
       <section class="ba-main">
         ${v.phase === 'over' ? `<div class="row">${again}</div>` : `<div class="ba-status panel"><div class="grow">${status(v, null)}</div>${skip}</div>`}
@@ -398,7 +433,7 @@ function fitCards(el) {
 
 // ---------- seat (a player's device) ----------
 
-let draft = { key: null, loan: 1000, bank: false, savings: false, save: 1000, repay: null, repayAmt: 0, stake: 100, chip: null, stock: null, qty: 0, neg: false };
+let draft = { key: null, tab: 'summary', landing: null, loan: 1000, save: 1000, repay: null, repayAmt: 0, stake: 100, chip: null, stock: null, qty: 0, neg: false };
 
 function stepper(name, value, { min = 0, max = Infinity, steps = [1] }) {
   const btn = (d) => `<button data-act="step" data-step="${name}" data-by="${d}" ${value + d < min || value + d > max ? 'disabled' : ''}>${d > 0 ? '+' : '−'}${count(Math.abs(d))}</button>`;
@@ -472,7 +507,7 @@ function handCardHtml(v, me, c, playing) {
     }
     case 'market':
       title = '📈 Market';
-      text = v.marketOpen ? 'The market is open: trade in Stocks below.' : 'Buy and sell any shares at today’s prices, as many trades as you like, for the rest of this turn. (Without it, you get one trade a turn.)';
+      text = v.marketOpen ? 'The market is open: trade in 📈 Market.' : 'Buy and sell any shares at today’s prices, as many trades as you like, for the rest of this turn. (Without it, you get one trade a turn.)';
       if (canPlay && !v.marketOpen) acts = `<button class="primary" data-act="play" data-play="${c.id}">Open the market</button>`;
       break;
     case 'consult':
@@ -524,51 +559,63 @@ function offerHtml(v, me) {
       <button class="big grow" data-act="passdeal">Pass</button></div>`;
 }
 
-function stocksHtml(v, me) {
-  const sym = draft.stock;
-  const list = v.prices
-    .map((t) => {
-      const h = me.stocks.find((x) => x.sym === t.sym);
-      return `<button class="ba-stockbtn ${sym === t.sym ? 'on' : ''}" data-act="stock" data-stock="${t.sym}"><b>${t.sym}</b> ${money(t.price)}${h ? `<small> · you have ${count(h.qty)}</small>` : ''}</button>`;
-    })
-    .join('');
-  let panel = '';
-  const t = sym && v.prices.find((x) => x.sym === sym);
-  if (t) {
-    const h = me.stocks.find((x) => x.sym === sym);
-    const fee = (n) => (n ? Math.max(1, Math.round(Math.abs(n) * t.price * v.tradeFee)) : 0);
-    const open = v.marketOpen || (me.myTurn && v.freeTrade);
-    const afford = (cash) => Math.max(0, Math.floor(cash / (t.price * (1 + v.tradeFee))));
-    const maxBuy = open ? afford(me.cash) : 0;
-    draft.qty = open ? Math.max(-(h?.qty || 0), Math.min(draft.qty, maxBuy)) : 0;
-    const steps = t.price >= 100 ? [1, 10, 100] : [10, 100, 1000];
-    // Quick amounts, so a big position is a click or two: a share of your cash, or of what you hold.
-    const quick = [
-      ...[['¼ of cash', 0.25], ['½ of cash', 0.5], ['All cash', 1]].map(([label, f]) => [label, afford(me.cash * f)]).filter(([, n]) => n > 0),
-      ...(h ? [['Sell half', -Math.ceil(h.qty / 2)], ['Sell all', -h.qty]] : []),
-    ];
-    const q = draft.qty;
-    const value = Math.abs(q) * t.price;
-    const facts = [
-      `<b>${esc(t.type)}</b>: ${esc(t.text)}`,
-      t.dividend ? `Pays ${cents(t.dividend)} a share a month: <b>${yieldOf(t)}</b> at today’s price (savings pay ${((me.fundYield / 1000) * 100).toFixed(0)}%), and it doesn’t help you resist splurges.` : 'Pays no dividend: you make money only if the price rises.',
-      h && `You have ${count(h.qty)}, bought at about ${money(h.avg)}.`,
-    ].filter(Boolean);
-    panel = `<div class="ba-stockinfo">${spark(t.history, 120, 32)}<div><b>${esc(t.name)}</b> ${money(t.price)}${t.history.length > 1 ? `<div class="small muted">the last ${t.history.length} years</div>` : ''}</div></div>
-      <p class="small muted">${facts.join(' ')}</p>
-      ${open ? `${quick.length ? `<div class="row ba-quick">${quick.map(([label, n]) => `<button data-act="setqty" data-qty="${n}" class="${n === q ? 'on' : ''}">${label}</button>`).join('')}</div>` : ''}
+// ---------- Market tab: every share, its chart and your holding; tap one to trade it ----------
+function tradePanel(v, me, t) {
+  const h = me.stocks.find((x) => x.sym === t.sym);
+  const fee = (n) => (n ? Math.max(1, Math.round(Math.abs(n) * t.price * v.tradeFee)) : 0);
+  const open = v.marketOpen || (me.myTurn && v.freeTrade);
+  const afford = (cash) => Math.max(0, Math.floor(cash / (t.price * (1 + v.tradeFee))));
+  const maxBuy = open ? afford(me.cash) : 0;
+  draft.qty = open ? Math.max(-(h?.qty || 0), Math.min(draft.qty, maxBuy)) : 0;
+  const steps = t.price >= 100 ? [1, 10, 100] : [10, 100, 1000];
+  // Quick amounts, so a big position is a click or two: a share of your cash, or of what you hold.
+  const quick = [
+    ...[['¼ of cash', 0.25], ['½ of cash', 0.5], ['All cash', 1]].map(([label, f]) => [label, afford(me.cash * f)]).filter(([, n]) => n > 0),
+    ...(h ? [['Sell half', -Math.ceil(h.qty / 2)], ['Sell all', -h.qty]] : []),
+  ];
+  const q = draft.qty;
+  const value = Math.abs(q) * t.price;
+  const facts = [
+    `<b>${esc(t.type)}</b>: ${esc(t.text)}`,
+    t.dividend ? `Pays ${cents(t.dividend)} a share a month: <b>${yieldOf(t)}</b> at today’s price (savings pay ${((me.fundYield / 1000) * 100).toFixed(0)}%), and it doesn’t help you resist splurges.` : 'Pays no dividend: you make money only if the price rises.',
+  ];
+  const trade = open
+    ? `${quick.length ? `<div class="row ba-quick">${quick.map(([label, n]) => `<button data-act="setqty" data-qty="${n}" class="${n === q ? 'on' : ''}">${label}</button>`).join('')}</div>` : ''}
       ${stepper('qty', q, { min: -(h?.qty || 0), max: maxBuy, steps })}
-      <div class="row"><span class="grow"></span>
-        <button class="primary" data-act="trade" ${q ? '' : 'disabled'}>${q >= 0 ? `Buy ${count(q)} for ${money(value + fee(q))}` : `Sell ${count(-q)} for ${money(value - fee(q))}`}</button></div>
-      ${q ? `<p class="small muted">${joinBits([`${money(fee(q))} fee included`, `cash ${money(me.cash - (q > 0 ? value + fee(q) : -(value - fee(q))))}`, t.dividend && `dividends ${flow(Math.round(q * t.dividend))}/mo`, t.dividend && retireShift(me, Math.round(q * t.dividend))])}</p>` : ''}` : ''}`;
-  }
+      <button class="primary wide" data-act="trade" ${q ? '' : 'disabled'}>${q >= 0 ? `Buy ${count(q)} for ${money(value + fee(q))}` : `Sell ${count(-q)} for ${money(value - fee(q))}`}</button>
+      ${q ? `<p class="small muted">${joinBits([`${money(fee(q))} fee included`, `cash ${money(me.cash - (q > 0 ? value + fee(q) : -(value - fee(q))))}`, t.dividend && `dividends ${flow(Math.round(q * t.dividend))}/mo`, t.dividend && retireShift(me, Math.round(q * t.dividend))])}</p>` : ''}`
+    : '';
+  return `<div class="ba-trade">${spark(t.history, 240, 48)}${t.history.length > 1 ? `<div class="small muted">The last ${t.history.length} years</div>` : ''}
+    <p class="small muted">${facts.join(' ')}</p>${trade}</div>`;
+}
+
+function marketTab(v, me) {
   const fee = `${Math.round(v.tradeFee * 100)}% fee each way`;
   const how = v.marketOpen
     ? `<p class="small good">📈 The market is open: buy and sell as much as you like this turn (${fee}).</p>`
     : me.myTurn && v.freeTrade
       ? `<p class="small good">📈 One trade this turn (a buy or a sell, ${fee}). A market card opens the market for as many as you like.</p>`
-      : `<p class="muted small">Prices move once a year. ${me.myTurn && v.phase !== 'draw' ? 'You’ve made your one trade this turn: play a market card to trade more.' : 'One trade on your turn, or as many as you like with a market card.'}</p>`;
-  return `<h3>Stocks</h3>${how}<div class="ba-stocks">${list}</div>${panel}`;
+      : `<p class="muted small">Prices move once a year. ${me.myTurn && v.phase !== 'draw' ? 'You’ve made your one trade this turn: play a market card to trade more.' : 'One trade on your turn, or as many as you like with a market card.'} Tap a share to see it${me.myTurn ? ' and trade it' : ''}.</p>`;
+  const rows = v.prices
+    .map((t) => {
+      const h = me.stocks.find((x) => x.sym === t.sym);
+      const on = draft.stock === t.sym;
+      const arrow = t.move > 0 ? '<i class="up">▲</i>' : t.move < 0 ? '<i class="down">▼</i>' : '<i>·</i>';
+      const g = h ? Math.round(h.qty * (h.price - h.avg)) : 0;
+      const mine = h
+        ? `<div class="ba-mine small">You have <b>${count(h.qty)}</b> · ${money(h.qty * h.price)}${g ? ` · <span class="${g < 0 ? 'bad' : 'good'}">${flow(g)}</span>` : ''}${h.dividend ? ` · ${flow(Math.round(h.qty * h.dividend))}/mo` : ''}</div>`
+        : '';
+      return `<li class="${on ? 'on' : ''} ${t.index ? 'index' : ''} ${h ? 'held' : ''}">
+        <button class="ba-stockrow" data-act="stock" data-stock="${t.sym}"><b>${t.sym}</b>${spark(t.history)}<span class="price">${arrow} ${money(t.price)}</span>
+          <small class="muted">${esc(t.name)}${t.index ? '' : ` · ${esc(t.type)}`}${t.dividend ? ` · pays ${yieldOf(t)}` : ''}</small>${mine}</button>
+        ${on ? tradePanel(v, me, t) : ''}</li>`;
+    })
+    .join('');
+  const held = me.stocks.reduce((n, h) => n + h.qty * h.price, 0);
+  const divs = Math.round(me.stocks.reduce((n, h) => n + h.qty * h.dividend, 0));
+  return `<section class="panel ba-tab"><h3>📈 Market</h3>${v.crash ? '<p class="ba-crash">📉 The market crashed this year</p>' : ''}${how}
+    ${me.stocks.length ? `<div class="ba-stats"><div><small>Your shares</small><b>${money(held)}</b></div><div><small>Dividends</small><b class="good">${flow(divs)}/mo</b></div></div>` : ''}
+    <ul class="ba-market">${rows}</ul></section>`;
 }
 
 // What this player can do right now, or '' if nothing.
@@ -612,25 +659,99 @@ function controls(v, me) {
       ${f?.declined ? `<p class="muted small">Finance declined. ${esc(f.declined)}</p>` : ''}`);
   }
   if (turn && v.phase === 'deal') parts.push(offerHtml(v, me));
-  if (turn && v.phase === 'play') {
-    const over = me.hand.length > v.handLimit;
-    const waiting = v.waiting.length ? `<p class="muted small">Waiting for ${v.waiting.map(esc).join(', ')}.</p>` : '';
-    parts.push(handHtml(v, me, true));
-    parts.push(stocksHtml(v, me));
-    parts.push(retireHtml(me));
-    parts.push(`${waiting}<button class="primary big wide" data-act="end" ${over || v.waiting.length ? 'disabled' : ''}>End turn</button>`);
-  }
   return parts.join('');
 }
 
-// A liability with a Repay link that opens a part-payment stepper under it.
+// ---------- the phone's tabs ----------
+const TABS = [
+  { id: 'summary', icon: '🏠', name: 'Summary' },
+  { id: 'savings', icon: '🐷', name: 'Savings' },
+  { id: 'flow', icon: '💵', name: 'Income' },
+  { id: 'market', icon: '📈', name: 'Market' },
+  { id: 'balance', icon: '⚖️', name: 'Assets' },
+];
+const line = (k, val, cls = '') => `<div class="ba-kv ${cls}"><span>${k}</span><b>${val}</b></div>`;
+const note = (t) => `<small class="muted"> · ${t}</small>`;
+// What something pays a month on what you have in it, as the rest of the game quotes it ("pays 2.0%").
+const yieldPct = (monthly, of) => (of > 0 ? `${((monthly * 100) / of).toFixed(1)}%` : '—');
+
+// Summary: how you're doing, and the cards you hold (played from here on your turn).
+function summaryTab(v, me, playing, ctx) {
+  const over = v.phase === 'over';
+  const toGo = me.retiredAt ? (me.richest ? 'Retired, on a pension' : 'You’re free!') : me.canRetire ? 'You can retire' : `${money(me.expenses - me.passive + 1)} a month to go`;
+  const mustRetire = me.retireAge && !me.retiredAt
+    ? `<p class="small muted">You must retire at ${me.retireAge} (in ${me.retireAge - v.age} years): payday then <b class="${retiredPayday(me) < 0 ? 'bad' : ''}">${money(retiredPayday(me))}</b> at today’s numbers.</p>`
+    : '';
+  const stats = `<section class="panel ba-tab">
+    <div class="ba-stats">
+      <div><small>Net worth</small>${worthHtml(me)}</div>
+      <div><small>Payday</small><b class="${me.payday < 0 ? 'bad' : 'gold'}">${money(me.payday)}</b></div>
+      <div><small>Cards</small><b>${me.hand.length}<span class="muted small"> of ${v.handLimit}</span></b></div>
+    </div>
+    <div class="row small ba-progress"><span class="grow">Passive income <b>${money(me.passive)}</b> of <b>${money(me.expenses)}</b> expenses</span><b>${pct(me)}%</b></div>
+    <div class="ba-bar big"><i style="width:${pct(me)}%"></i></div>
+    <div class="row small muted"><span class="grow">${toGo}</span><span>${richest(v) ? `Richest at ${lastAge(v)} wins` : 'First to retire wins'}</span></div>
+    ${mustRetire}${playing ? retireHtml(me) : ''}
+  </section>`;
+  if (over) return `${stats}${portfoliosHtml(v, ctx.playerId)}`;
+  return `${stats}${me.out ? '' : `<section class="panel">${handHtml(v, me, playing)}</section>`}`;
+}
+
+// Savings: the balance, putting money in and taking it out, and what it does for you against splurges.
+const DISCIPLINE = [
+  { months: 3, need: 2 },
+  { months: 2, need: 3 },
+  { months: 1, need: 4 },
+  { months: 0.5, need: 5 },
+];
+function savingsTab(me) {
+  const step = 1000;
+  draft.save = Math.max(step, draft.save || step);
+  const amt = draft.save;
+  const months = Math.floor((me.fund / Math.max(1, me.expenses)) * 10) / 10;
+  const roll = rollNow(me);
+  const ladder = [...DISCIPLINE]
+    .reverse()
+    .map((d) => {
+      const target = Math.ceil((d.months * me.expenses) / 1000) * 1000;
+      const have = me.fund >= d.months * me.expenses;
+      const label = d.months < 1 ? 'Half a month' : `${d.months} month${d.months > 1 ? 's' : ''}`;
+      const status = roll === d.need ? '<b class="good">you’re here</b>' : have ? '<span class="muted">✓</span>' : `<span class="muted">save ${money(target - me.fund)} more</span>`;
+      return `<li class="${roll === d.need ? 'on' : have ? 'done' : ''}"><span class="ba-roll">${d.need}+</span><span class="grow">${label} of expenses <small class="muted">${money(target)}</small></span>${status}</li>`;
+    })
+    .join('');
+  const spare = me.fund - Math.ceil((3 * me.expenses) / 1000) * 1000; // above what the best roll (2+) needs
+  const better = bestRepay(me);
+  const advice = [
+    roll === 2 && `That’s the best roll: saving more only earns ${money(me.fundYield)}/mo per $1,000${spare >= 1000 ? `, and you have ${money(spare)} more than it needs` : ''}.`,
+    better && better.saves > me.fundYield && `Repaying your ${esc(better.name.toLowerCase())} saves ${money(better.saves)}/mo per $1,000: more than saving earns (see Income).`,
+  ].filter(Boolean);
+  return `<section class="panel ba-tab"><h3>🐷 Savings</h3>
+    <div class="ba-stats"><div><small>Balance</small><b>${money(me.fund)}</b></div><div><small>Earns</small><b class="good">${flow(me.fundIncome)}/mo</b></div><div><small>Cash</small><b>${money(me.cash)}</b></div></div>
+    <p class="small muted">Each $1,000 saved pays ${money(me.fundYield)} a month, and you can take it out in $1,000s any time. If you run short, savings are used before the bank or the cards.</p>
+    <div class="ba-move">
+      ${stepper('save', amt, { min: step, steps: [1000, 10000] })}
+      <div class="row ba-quick">${me.cash >= step ? `<button data-act="set" data-set="save" data-val="${Math.floor(me.cash / step) * step}">All cash</button>` : ''}${me.fund >= step ? `<button data-act="set" data-set="save" data-val="${me.fund}">All savings</button>` : ''}</div>
+      <div class="row"><button class="primary grow" data-act="invest" ${amt > me.cash ? 'disabled' : ''}>Save ${money(amt)}</button>
+        <button class="grow" data-act="withdraw" ${amt > me.fund ? 'disabled' : ''}>Take out ${money(amt)}</button></div>
+      <p class="small muted">${joinBits([`Saving it: passive +${money((amt / 1000) * me.fundYield)}/mo`, rollShift(me, amt), retireShift(me, (amt / 1000) * me.fundYield)])}</p>
+      ${amt <= me.fund && rollShift(me, -amt) ? `<p class="small muted">Taking it out: ${rollShift(me, -amt)}</p>` : ''}
+    </div>
+    <h4>Splurge protection</h4>
+    <p class="small">When a splurge comes up you roll a die to resist it. The more months of expenses you have in savings, the easier the roll; cash in hand doesn’t count. You have <b>${months} months</b> saved: ${roll ? `resist on <b>${roll}+</b>` : '<b class="bad">no roll</b>, so every splurge gets you'}.</p>
+    <ul class="ba-ladder">${ladder}</ul>
+    ${advice.length ? `<p class="small muted">${advice.join(' ')}</p>` : ''}
+  </section>`;
+}
+
+// A debt you can repay: its monthly cost, with a Repay link that opens a part-payment stepper under it.
 function debtRow(me, id, name, balance, d) {
   const open = draft.repay === id;
   const per = id === 'bank' ? Math.round(1000 * me.bankRate) : repaySaves(me, d);
-  const pay = d.free ? '0% for now' : `${money(d.payment)}/mo`;
-  const line = `<div class="ba-kv"><span>${esc(name)}<small class="muted"> · ${pay}${d.left ? ` · ${d.left} paydays left` : ''}${per ? ` · repay $1,000: −${money(per)}/mo` : ''}</small></span><b>${money(balance)}</b>
+  const bits = [`owe ${money(balance)}`, d.free && `0% for ${d.free} more payday${d.free > 1 ? 's' : ''}`, d.left && `${d.left} paydays left`, per && `repay $1,000: −${money(per)}/mo`].filter(Boolean);
+  const head = `<div class="ba-kv"><span>${esc(name)}<small class="muted"> · ${bits.join(' · ')}</small></span><b>${money(d.free ? 0 : d.payment)}</b>
     <button class="ba-link" data-act="repay" data-repay="${esc(id)}" ${me.cash < (id === 'bank' ? 1000 : 100) ? 'disabled' : ''}>${open ? 'Close' : 'Repay'}</button></div>`;
-  if (!open) return line;
+  if (!open) return head;
   const bank = id === 'bank';
   const unit = bank ? 1000 : 100;
   const max = Math.min(balance, Math.floor(me.cash / unit) * unit);
@@ -638,7 +759,7 @@ function debtRow(me, id, name, balance, d) {
   const amt = draft.repayAmt;
   const after = bank ? Math.round((balance - amt) * me.bankRate) : paymentAfter(d, balance - amt);
   const steps = bank ? [1000, 10000] : balance > 10000 ? [1000, 10000] : [100, 1000];
-  return `${line}<div class="ba-repay">
+  return `${head}<div class="ba-repay">
     <div class="row">${stepper('repayAmt', amt, { min: unit, max, steps })}${max > amt ? `<button data-act="set" data-set="repayAmt" data-val="${max}">Max</button>` : ''}</div>
     <p class="muted small">${amt >= balance ? 'Clears it' : `Leaves ${money(balance - amt)}`}: saves ${money(d.payment - after)} a month. ${joinBits([`Payday ${money(me.payday)} → <b>${money(me.payday + d.payment - after)}</b>`, `cash ${money(me.cash - amt)}`, rollShift(me, 0, -(d.payment - after)), retireShift(me, 0, -(d.payment - after))])}</p>
     <div class="row"><button class="primary grow" data-act="repaydebt" ${amt > me.cash ? 'disabled' : ''}>Repay ${money(amt)}</button>
@@ -646,109 +767,68 @@ function debtRow(me, id, name, balance, d) {
   </div>`;
 }
 
-function statementHtml(me) {
-  const line = (k, val, cls = '') => `<div class="ba-kv ${cls}"><span>${k}</span><b>${val}</b></div>`;
-  const note = (t) => `<small class="muted"> · ${t}</small>`;
-
+// Income & Expenses: every source of each, what's left on payday, repaying debts and borrowing from the bank.
+function flowTab(me) {
   const income = [
     line(me.onPension ? `Pension${note('the same for everyone, no tax')}` : `Salary${note(esc(me.job))}`, money(me.salary)),
     ...me.assets.filter((a) => a.cf).map((a) => line(esc(a.title), flow(a.cf), a.cf < 0 ? 'bad' : 'good')),
-    ...me.stocks.filter((s) => s.dividend).map((s) => line(`${s.sym} dividends`, flow(s.qty * s.dividend), 'good')),
-    me.fund && line('Savings fund', flow(me.fundIncome), 'good'),
+    ...me.stocks.filter((s) => s.dividend).map((s) => line(`${s.sym} dividends${note(`${count(s.qty)} shares`)}`, flow(Math.round(s.qty * s.dividend)), 'good')),
+    me.fund && line(`Savings${note(money(me.fund))}`, flow(me.fundIncome), 'good'),
   ].filter(Boolean);
   const expenses = [
     line('Taxes', money(me.tax)),
     line('Living costs', money(me.other)),
     me.kids && !me.grown && line(`Children${note(`${me.kids} × ${money(me.perChild)}`)}`, money(me.kids * me.perChild)),
-    ...me.debts.map((d) => line(`${esc(d.name)}${d.left ? note(`${d.left} more`) : ''}${d.free ? note(`0% for ${d.free} more payday${d.free > 1 ? 's' : ''}`) : ''}`, money(d.free ? 0 : d.payment))),
-    me.loan && line('Bank loan', money(me.loan * me.bankRate)),
     ...me.toys.map((t) => line(`${t.icon} ${esc(t.name)} upkeep${t.wreck ? note('worn out') : ''}`, money(t.upkeep), 'bad')),
-  ].filter(Boolean);
-
-  const gain = (s) => {
-    const g = Math.round(s.qty * (s.price - s.avg));
-    return g ? ` <span class="${g < 0 ? 'bad' : 'good'}">${flow(g)}</span>` : '';
-  };
-  const assets = [
-    line('Cash', money(me.cash)),
-    me.fund && line(`Savings fund${note('safe, cash it in any time')}`, money(me.fund)),
-    ...me.stocks.map((s) => line(`${count(s.qty)} ${s.sym}${note(`${money(s.price)} today, paid ${money(s.avg)}${gain(s)}`)}`, money(s.qty * s.price))),
-    me.home && line(`Your home${note('worth what you borrowed for it')}`, money(me.home)),
-    ...me.assets.map((a) => line(`${esc(a.title)}${note('price paid')}`, money(a.price))),
-    ...me.toys.map((t) => line(`${t.icon} ${esc(t.name)}${note(t.wreck ? 'worn out' : 'only sold when someone has to buy one')}`, '—')),
-  ].filter(Boolean);
-  const liabilities = [
-    ...me.assets.filter((a) => a.mortgage).map((a) => line(`Mortgage${note(esc(a.title))}`, money(a.mortgage))),
     ...me.debts.map((d) => debtRow(me, d.id, d.name, d.balance, d)),
     me.loan && debtRow(me, 'bank', 'Bank loan', me.loan, { balance: me.loan, payment: Math.round(me.loan * me.bankRate) }),
   ].filter(Boolean);
+  const better = bestRepay(me);
 
   const step = 1000;
   draft.loan = Math.max(step, draft.loan);
   const interest = Math.round(draft.loan * me.bankRate);
-  const bank = draft.bank
-    ? `<div class="ba-bank"><p class="muted small">Borrow in $1,000s at ${Math.round(me.bankRate * 100)}% a month (up to ${money(me.maxLoan)} now). Repay it from Liabilities.</p>
-        <div class="row">${stepper('loan', draft.loan, { min: step, steps: [1000, 10000] })}${me.maxLoan >= step ? `<button data-act="set" data-set="loan" data-val="${me.maxLoan}">Max</button>` : ''}<span class="grow"></span>
-        <button data-act="borrow" ${draft.loan > me.maxLoan ? 'disabled' : ''}>Borrow</button></div>
-        <p class="small muted">${joinBits([`Costs ${money(interest)}/mo`, `payday ${money(me.payday)} → <b class="${me.payday - interest < 0 ? 'bad' : ''}">${money(me.payday - interest)}</b>`, `cash ${money(me.cash + draft.loan)}`, rollShift(me, 0, interest)])}</p></div>`
-    : '';
-  draft.save = Math.max(step, draft.save || step);
-  const savings = draft.savings
-    ? `<div class="ba-bank"><p class="muted small">Each $1,000 saved pays ${money(me.fundYield)} a month, and you can take it out at $1,000 any time. If you run short, savings are used before the bank or the cards.</p>
-        <div class="row">${stepper('save', draft.save, { min: step, steps: [1000, 10000] })}${me.cash >= step ? `<button data-act="set" data-set="save" data-val="${Math.floor(me.cash / step) * step}">All cash</button>` : ''}${me.fund >= step ? `<button data-act="set" data-set="save" data-val="${me.fund}">All savings</button>` : ''}<span class="grow"></span>
-        <button data-act="invest" ${draft.save > me.cash ? 'disabled' : ''}>Save</button>
-        <button data-act="withdraw" ${draft.save > me.fund ? 'disabled' : ''}>Take out</button></div>
-        <p class="small muted">${joinBits([`Saving ${money(draft.save)}: passive +${money((draft.save / 1000) * me.fundYield)}/mo`, rollShift(me, draft.save), retireShift(me, (draft.save / 1000) * me.fundYield)])}</p>
-        ${draft.save <= me.fund && rollShift(me, -draft.save) ? `<p class="small muted">Taking out ${money(draft.save)}: ${rollShift(me, -draft.save)}</p>` : ''}</div>`
-    : '';
-  // What saving does for you, beside the Save button: only savings protect you from splurges.
-  const roll = rollNow(me);
-  const next = [...DISCIPLINE].reverse().find((d) => me.fund < d.months * me.expenses);
-  const toNext = next && Math.ceil((next.months * me.expenses - me.fund) / 1000) * 1000;
-  const spare = me.fund - Math.ceil((3 * me.expenses) / 1000) * 1000; // above what the best roll (2+) needs
-  const better = bestRepay(me);
-  const saveAdvice = [
-    `Splurges: only savings count (${Math.floor((me.fund / Math.max(1, me.expenses)) * 10) / 10} months of expenses): <b>${rollName(roll)}</b>.`,
-    roll === 2 ? `That’s the best roll: saving more only earns ${money(me.fundYield)}/mo per $1,000${spare >= 1000 ? `, and you have ${money(spare)} more than it needs` : ''}.` : `Save ${money(toNext)} more for ${next.need}+.`,
-    better && better.saves > me.fundYield && `Repaying your ${esc(better.name.toLowerCase())} saves ${money(better.saves)}/mo per $1,000.`,
-  ].filter(Boolean);
-
-  return `<section class="panel ba-statement">
+  return `<section class="panel ba-tab ba-statement"><h3>💵 Income & Expenses</h3>
     <h4>Income</h4>${income.join('')}${line('Total income', money(me.income), 'total')}
     <h4>Expenses</h4>${expenses.join('')}${line('Total expenses', money(me.expenses), 'total')}
-    <div class="ba-payday"><span>Payday</span><b class="${me.payday < 0 ? 'bad' : ''}">${money(me.payday)}</b></div>
-    <div class="ba-cols">
-      <div><h4>Assets</h4>${assets.join('') || '<p class="muted small">None yet.</p>'}</div>
-      <div><h4>Liabilities</h4>${liabilities.join('') || '<p class="muted small">None.</p>'}</div>
-    </div>
-    <div class="ba-cols">
-      <div>${line('Total assets', money(me.worth.net + me.worth.owed), 'total')}</div>
-      <div>${line('Total liabilities', money(me.worth.owed), 'total')}</div>
-    </div>
-    <div class="ba-payday"><span>Net worth</span><b class="${me.worth.net < 0 ? 'bad' : ''}">${money(me.worth.net)}</b></div>
-    <div class="row ba-bankrow"><span class="grow muted small">Savings ${money(me.fund)}: earns ${money(me.fundYield)}/mo per $1,000, safe</span>
-      <button class="ba-link" data-act="savings">${draft.savings ? 'Close' : 'Save'}</button></div>
-    <p class="small muted ba-advice">${saveAdvice.join(' ')}</p>${savings}
-    <div class="row ba-bankrow"><span class="grow muted small">Bank: borrow up to ${money(me.maxLoan)} at ${money(Math.round(1000 * me.bankRate))}/mo per $1,000</span>
-      <button class="ba-link" data-act="bank">${draft.bank ? 'Close' : 'Borrow'}</button></div>${bank}
+    <div class="ba-payday"><span>Payday <small class="muted">${money(me.income)} − ${money(me.expenses)}</small></span><b class="${me.payday < 0 ? 'bad' : ''}">${money(me.payday)}</b></div>
+    ${better ? `<p class="small muted ba-advice">Repaying your ${esc(better.name.toLowerCase())} saves the most: ${money(better.saves)}/mo per $1,000 (savings earn ${money(me.fundYield)}).</p>` : ''}
+    <h4>Borrow from the bank</h4>
+    <p class="muted small">In $1,000s at ${Math.round(me.bankRate * 100)}% a month, up to ${money(me.maxLoan)} now (your payday must stay at $0 or more).</p>
+    <div class="row">${stepper('loan', draft.loan, { min: step, steps: [1000, 10000] })}${me.maxLoan >= step ? `<button data-act="set" data-set="loan" data-val="${me.maxLoan}">Max</button>` : ''}<span class="grow"></span>
+      <button data-act="borrow" ${draft.loan > me.maxLoan ? 'disabled' : ''}>Borrow</button></div>
+    <p class="small muted">${joinBits([`Costs ${money(interest)}/mo`, `payday ${money(me.payday)} → <b class="${me.payday - interest < 0 ? 'bad' : ''}">${money(me.payday - interest)}</b>`, `cash ${money(me.cash + draft.loan)}`, rollShift(me, 0, interest)])}</p>
   </section>`;
 }
 
-// Savings as months of expenses, and the roll they buy to resist a splurge (same steps as the server; cash in hand doesn't count).
-const DISCIPLINE = [
-  { months: 3, need: 2 },
-  { months: 2, need: 3 },
-  { months: 1, need: 4 },
-  { months: 0.5, need: 5 },
-];
-function disciplineHtml(me) {
-  const saved = me.fund;
-  const months = saved / Math.max(1, me.expenses);
-  const now = DISCIPLINE.find((d) => months >= d.months);
-  const next = [...DISCIPLINE].reverse().find((d) => months < d.months);
-  const shown = Math.floor(months * 10) / 10;
-  const hint = next ? ` · save ${money(Math.ceil((next.months * me.expenses - saved) / 1000) * 1000)} more for ${next.need}+` : '';
-  return `<div class="ba-reserve small">🧘 ${shown} months in savings: ${now ? `resist splurges on <b>${now.need}+</b>` : 'no roll to resist splurges'}<span class="muted">${hint}</span></div>`;
+// Assets & Liabilities: what you own and what each pays a month on what you have in it, what you owe, and net worth.
+function balanceTab(me) {
+  // [name, small print, yield a month, value]
+  const own = (name, small, y, value) => `<div class="ba-kv"><span>${name}${small ? note(small) : ''}</span><i class="ba-yield">${y}</i><b>${value}</b></div>`;
+  const assets = [
+    own('Cash', '', '0.0%', money(me.cash)),
+    me.fund && own('Savings fund', 'safe, take it out any time', yieldPct(me.fundYield, 1000), money(me.fund)),
+    ...me.stocks.map((s) => {
+      const g = Math.round(s.qty * (s.price - s.avg));
+      return own(`${count(s.qty)} ${s.sym}`, `${money(s.price)} today, paid ${money(s.avg)}${g ? ` <span class="${g < 0 ? 'bad' : 'good'}">${flow(g)}</span>` : ''}`, yieldPct(s.dividend, s.price), money(s.qty * s.price));
+    }),
+    me.home && own('Your home', 'worth what you borrowed for it', '—', money(me.home)),
+    // A property's cash flow is after its mortgage, so its yield is on your stake in it (price less mortgage).
+    ...me.assets.map((a) => own(esc(a.title), `${flow(a.cf)}/mo${a.mortgage ? `, on ${money(a.price - a.mortgage)} of your own` : ''}`, yieldPct(a.cf, a.price - (a.mortgage || 0) || a.price), money(a.price))),
+    ...me.toys.map((t) => own(`${t.icon} ${esc(t.name)}`, t.wreck ? 'worn out' : 'counts for nothing', '—', '—')),
+  ].filter(Boolean);
+  const liabilities = [
+    ...me.assets.filter((a) => a.mortgage).map((a) => line(`Mortgage${note(esc(a.title))}`, money(a.mortgage))),
+    ...me.debts.map((d) => line(esc(d.name), money(d.balance))),
+    me.loan && line('Bank loan', money(me.loan)),
+  ].filter(Boolean);
+  const total = me.worth.net + me.worth.owed;
+  return `<section class="panel ba-tab ba-statement"><h3>⚖️ Assets & Liabilities</h3>
+    <h4>Assets <span class="ba-yieldhead">yield a month</span></h4>${assets.join('')}${line('Total assets', money(total), 'total')}
+    <h4>Liabilities</h4>${liabilities.join('') || '<p class="muted small">None.</p>'}${line('Total liabilities', money(me.worth.owed), 'total')}
+    <div class="ba-payday"><span>Net worth <small class="muted">${money(total)} − ${money(me.worth.owed)}</small></span><b class="${me.worth.net < 0 ? 'bad' : ''}">${money(me.worth.net)}</b></div>
+    <p class="small muted ba-advice">Shares count at today’s price, property and businesses at their price; status symbols count for nothing. Repay debts from Income.</p>
+  </section>`;
 }
 
 export function renderSeat(el, ctx) {
@@ -756,6 +836,7 @@ export function renderSeat(el, ctx) {
   const me = v.me;
   el.className = 'g-seat ba-seat';
   const over = v.phase === 'over';
+  const playing = me.myTurn && v.phase === 'play';
 
   const flags = [
     me.out && 'Bankrupt',
@@ -767,28 +848,43 @@ export function renderSeat(el, ctx) {
     <div class="row"><i class="ba-token">${esc(me.name[0])}</i>
       <div class="grow"><b>${esc(me.name)}</b><div class="muted small">${[esc(me.job), `Age ${v.age}`, ...flags].join(' · ')}</div></div>
       <div class="ba-cashbox"><small>Cash</small><b>${money(me.cash)}</b></div></div>
-    <div class="ba-bar big"><i style="width:${pct(me)}%"></i></div>
-    <div class="row small"><span class="grow">Passive <b>${money(me.passive)}</b> of <b>${money(me.expenses)}</b></span>
-      <span class="muted">${me.retiredAt ? (me.richest ? 'Retired, on a pension' : 'You’re free!') : me.canRetire ? 'You can retire' : `${money(me.expenses - me.passive + 1)} to go`}</span></div>
-    ${me.retireAge && !me.retiredAt ? `<div class="small muted">You must retire at ${me.retireAge} (in ${me.retireAge - v.age} years): payday then <b class="${retiredPayday(me) < 0 ? 'bad' : ''}">${money(retiredPayday(me))}</b> at today’s numbers</div>` : ''}
-    <div class="row small"><span class="grow">Net worth ${worthHtml(me)}</span>
-      <span class="muted">${richest(v) ? `Richest at ${lastAge(v)} wins` : 'First to retire wins'}</span></div>
-    ${disciplineHtml(me)}
+    <div class="ba-bar"><i style="width:${pct(me)}%"></i></div>
   </section>`;
 
+  // Above the tabs: whatever needs deciding now (draw, a splurge, a deal, a bet), or whose turn it is.
   let top;
   if (over) {
     top = `<section class="panel ba-controls"><h3>${winnerTitle(v, ctx.playerId)}</h3>${playAgain(ctx)}</section>`;
   } else {
     const ctl = me.out ? '' : controls(v, me);
     const cur = player(v, v.current);
-    const playing = me.myTurn && v.phase === 'play';
-    top = `${ctl ? `<section class="panel ba-controls">${ctl}</section>` : `<div class="ba-wait muted">${me.out ? 'You’re out of the game.' : me.myTurn ? '' : `${esc(cur.name)}’s turn`}</div>`}
-      ${playing || me.out ? '' : `<section class="panel">${handHtml(v, me, false)}</section>`}`;
+    const wait = me.out ? 'You’re out of the game.' : playing ? 'Your turn: play a card, trade, save, borrow or repay' : me.myTurn ? '' : `${esc(cur.name)}’s turn`;
+    top = ctl ? `<section class="panel ba-controls">${ctl}</section>` : wait ? `<div class="ba-wait muted">${wait}</div>` : '';
   }
 
-  el.innerHTML = `${head}${top}${statementHtml(me)}`;
+  // Your turn's play starts on Summary, where your hand is; so does the end of the game, where the portfolios are.
+  const landing = over ? 'over' : playing ? `${v.round}:${v.current}` : null;
+  if (landing && draft.landing !== landing) draft = { ...draft, landing, tab: 'summary' };
+  const tab = draft.tab || 'summary';
+  const body = {
+    summary: () => summaryTab(v, me, playing, ctx),
+    savings: () => savingsTab(me),
+    flow: () => flowTab(me),
+    market: () => marketTab(v, me),
+    balance: () => balanceTab(me),
+  }[tab]();
 
+  // Fixed along the bottom: End turn (on your turn) and the tabs.
+  const tooMany = me.hand.length > v.handLimit;
+  const endBar = playing
+    ? `<div class="ba-endbar">${v.waiting.length ? `<p class="muted small">Waiting for ${v.waiting.map(esc).join(', ')}.</p>` : tooMany ? `<p class="bad small">Discard ${me.hand.length - v.handLimit} before you end your turn.</p>` : ''}
+        <button class="primary big wide" data-act="end" ${tooMany || v.waiting.length ? 'disabled' : ''}>End turn</button></div>`
+    : '';
+  const badge = over ? {} : { summary: me.hand.length || '', market: v.marketOpen || (me.myTurn && v.freeTrade) ? '•' : '' };
+  const tabs = `<nav class="ba-tabs">${TABS.map((t) => `<button data-act="tab" data-tab="${t.id}" class="${tab === t.id ? 'on' : ''}"><i>${t.icon}</i><span>${t.name}</span>${badge[t.id] ? `<em>${badge[t.id]}</em>` : ''}</button>`).join('')}</nav>`;
+  el.style.setProperty('--g-seat-pad', playing ? '150px' : '84px');
+
+  el.innerHTML = `${head}${top}${body}<div class="g-controls ba-bottom">${endBar}${tabs}</div>`;
   const { redraw } = ctx;
   const toggle = (key) => () => {
     draft[key] = !draft[key];
@@ -837,8 +933,11 @@ export function renderSeat(el, ctx) {
       draft.chip = null;
       return ctx.act({ type: 'gamble', card: chip, bet: b.dataset.bet, stake: draft.stake });
     },
-    bank: toggle('bank'),
-    savings: toggle('savings'),
+    tab: (b) => {
+      draft.tab = b.dataset.tab;
+      redraw();
+      window.scrollTo(0, 0);
+    },
     neg: toggle('neg'),
     setqty: (b) => {
       draft.qty = Number(b.dataset.qty);
